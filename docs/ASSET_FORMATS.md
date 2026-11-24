@@ -139,7 +139,7 @@ Followed through the dependency keys (§2.3):
 
 25 visual ─► 27 geometry header ─► 115 vertex/index buffers
           │   (draw batches, bone palettes, bounding box)
-          ├► 30 material (one per submesh) ─► 32 texture descriptor ─► 126 pixel chunk(s)
+          ├► 30 material (one per batch)   ─► 32 texture descriptor ─► 126 pixel chunk(s)
           │                                └► 38 shader binding
           └► 35 skin (the mesh's own bone list and bind matrices; otherwise 0xFFFFFFFF)
 
@@ -254,11 +254,19 @@ Format 8 greyscale textures that look like baked room lighting are common.
 | 115 | 12,214 | Vertex and index buffers |
 | 28 | 61,559 | Per-vertex RGBA arrays (`u16 count`, then 4-byte colours); probably baked vertex lighting or colour. Referenced from type 13 and 54, not from 25. |
 
-**Visual (type 25, probable).** Dependencies in order: the type 27 geometry,
-then one type 30 material per submesh, then the type 35 skin data or
-`0xFFFFFFFF`. The material count equalled the submesh count in 440 of 592
-samples; the rest need checking. Some material slots resolve to group entries
-and so have no data (§2.3).
+**Visual (type 25, confirmed).** Dependencies in order: the type 27 geometry,
+then the type 30 materials, then the type 35 skin data or `0xFFFFFFFF`. The
+materials are **per batch, not per submesh**. Each type 27 batch picks its
+material with its `x` byte: `material = materials[x]`. Consecutive batches with
+the same `x` share a material; this happens on 88 meshes, often skinned ones
+whose material is split over several palettes (`7822CDC2`: x = 0, 0, 1, 1, 2
+with 3 materials). In about 113 meshes every `x` is 1; there the materials are
+one per batch, in batch order (`EF702EC6`). With those two rules the material
+count fits in 9,440 of the 9,445 visuals whose geometry parses. The submesh
+count only matches when each batch holds one submesh, which is why an earlier
+sample matched in only 440 of 592 cases. Some material slots resolve to group
+entries and so have no data (§2.3). In 99 visuals the materials are followed by
+a further type 27 key and more materials; these have not been looked at.
 
 **Geometry header (type 27, confirmed).** Dependency 0 is the type 115 key;
 skinned geometry has a second dependency, `0xFFFFFFFF`. The payload groups
@@ -269,26 +277,52 @@ palette, and on static meshes there is usually one batch per submesh. Layout
 ```
 u8   batch count
 u32  2
-u32  id (differs per geometry)
-u8   4 (7 or 12 on a few), u8 0..2
-u16  a; if a != 0: u16 b          // a = 0x10, b = 0x0F in 8,924 entries; a = 0 in 509
+u32  id                            // unknown; see below
+u8   flags                         // bit 0 = skinned; 4 static, 7 or 15 skinned
+u8   unknown                       // 0 in 9,480; also 1, 2, 64, 66
+u16  a; if a != 0: u16 b          // unknown; a = 16, b = 15 in 8,699; a = 0 in 514
 batch[batch count]:
   u16 first vertex, u16 vertex count
   u16 first index,  u16 triangle count     // index count / 3
   u16 first submesh, u16 submesh count     // submesh = type 115 submesh block
   u8  flags                                // 0x04, or 0x84 when draw records follow
-  u8  x                                    // unknown; 0 for most batches
+  u8  x                                    // material index into the type 25 visual
   if flags & 0x80:
     u8  n
     n × { u16 first index, u16 triangle count, u16 first submesh, u16 submesh count }
-    u8  unknown (0..6)
+    u8  unknown (0..7)
   u8  palette count
   u8  palette[palette count]               // type 35 bone index for each vertex bone slot
 u8   0x20
 u16  total vertices, u16 total indices, u16 0
 f32  min x, y, z, max x, y, z              // bounding box of the decoded positions
-u8   0xFF, 4 bytes
+u8   0xFF (0 in 27 entries)
+u8   unknown[4]                            // see below
 ```
+
+What is known about the header fields (all 9,596 parsed entries):
+
+- **Flags (confirmed for bit 0).** Bit 0 is set exactly when the type 115
+  buffer uses the skinned layout (9,596 of 9,596). Values: 4 static (9,279),
+  7 skinned (247), 15 skinned (65), 12 static (4), 6 static (1). Bits 0x2 and
+  0x8 do not follow draw records, palette size or vertex count. They are
+  unknown.
+- **`x` (confirmed).** The batch's material index; see "Visual" above. It
+  starts at 0 and never decreases from one batch to the next (3,475 of the 3,478
+  meshes with more than one value). It is not a LOD level: the groups have
+  different bounding boxes and their triangle counts do not fall as `x`
+  rises.
+- **`id` (unknown).** Not a key in the index. Almost unique: 9,378 values in
+  9,596 entries, and entries that share one are not always the same size. It is
+  not the CRC-32 of any type 86 collision name (no more matches than chance), so
+  it is probably a hash of a source name that is not stored in the archive.
+- **`a`, `b` and the byte after the flags (unknown).** `a` is 16 (8,780 static,
+  263 skinned), 0 (514), 18 or 80 (skinned only). `b` is 15 in nearly all
+  entries with `a = 16`, otherwise 13–23. Neither follows mesh size, UV range or
+  index count.
+- **The last 4 bytes (unknown).** All zero in 7,767 entries. Otherwise usually
+  one byte is set (0x44, 0x64, 0x8B, 0x46, 0x95, …), and its position rises with
+  the batch count but not strictly. `A9269545` has `44 00 00 00`.
 
 This parse reaches the `0x20` trailer in 9,596 of 9,602 entries. The other six
 are 4 with a missing buffer, `15301F1C` and `AD048116`. The batch fields are 16
@@ -363,7 +397,7 @@ packed 32-bit word. Usage 1 marks a skinned buffer.
 | 0x00 | Position: `s16 x, y, z, w` LE. **`pos = centre + (xyz / 32767) × (w / 32767) × radius`.** One of x, y, z is always ±32767 (the vector is scaled so its largest component is full scale) and `w` carries the length. `centre` and `radius` come from type 115 offset 0x37. | Confirmed: with this formula the type 27 bounding box matches (198 of 199) and the stored normals agree with face normals (mean dot 0.965 on 399 random meshes, 211 of them above 0.99). The old formula ignored `w`. It only worked on meshes where every `w` is 32767, which is why it passed on a few samples and failed on most (mean dot 0.45). |
 | 0x08 | UV 0: `s16 u, v`, **÷ 1024**. Tiling UVs go outside 0–1. | Confirmed: 1,511 buffers have a maximum of exactly 1024 and 1,072 span exactly 0–1024 (full-texture quads such as `68122E0B`). Median density is about 260 units per metre, i.e. one tile per 4 m. |
 | 0x0C, 0x10 | UV 1, UV 2: same encoding. Usually 0–1 (63% and 56% of buffers lie within 0–1024) and often identical, so probably lightmap or blend UVs. | Probable role |
-| 0x14 | Colour, 4 × u8, usually `00 00 00 FF` or `FF FF FF FF`. Channel order not checked. | Probable |
+| 0x14 | Colour, 4 × u8 normalized, **in memory order R, G, B, A**. Usually `FF FF FF FF` or `00 00 00 FF`. Many meshes use it as mask data rather than visible colour (e.g. R = 0 with G and B around 135 on the whole of `E8215EF1`), so pass it to the material as-is. | Probable. Byte 3 is alpha: it varies independently of bytes 0–2 (correlation 0.01) and is 255 in 85% of 26.8 M static vertices, while bytes 0–2 move together (correlation 0.98). R before B: format 4 also stores the skinned weights at 0x10, and there weight byte *j* pairs with format 7 bone slot byte *j* in memory order (§ "Skinned vertices"). So format 4 is read unswizzled, not as a D3DCOLOR. Renders agree: blob decals on the ground (`04301BEB`) and roof patches on a hangar (`0430025E`) come out brown and orange, not blue. Not yet checked against the vertex shader microcode. |
 | 0x18 | Normal: signed 10:10:10 in a u32 LE, x in bits 0–9, y in 10–19, z in 20–29, each `÷ 511`. Top 2 bits 0. | Confirmed: lengths vary by under 1%; flat quads give exact axes (`68122E0B` → (0, 0, 1)); 0.965 agreement once positions are decoded correctly |
 | 0x1C | Tangent: same encoding as the normal. Points along +U. No handedness bit (top 2 bits are 0 in all but 12 of about 415,000 sampled vertices), so build the bitangent as `cross(N, T)` and flip it if the UVs turn out mirrored. | Confirmed: perpendicular to the normal (mean abs(N·T) = 0.002); matches dP/du with median dot 0.993 |
 
@@ -381,9 +415,38 @@ past its batch's palette. Checked on all 31 character visuals (skins of 85–90 
 the palette, vertices weighted to a single bone sit a median of 6.4 cm from
 that bone; reading the slot directly as a bone index gives 74 cm, no better
 than chance. For `A503C11F` (11 submeshes in 5 batches), each submesh scores
-best with its own batch's palette. On rigid props (doors, wheels) the bones are
-pivots away from the geometry, so this distance check cannot decide; the rule
-is assumed to be the same there.
+best with its own batch's palette.
+
+The weights are stored largest first (byte 0 holds the largest weight in all
+2.6 M skinned vertices), and a weight byte is 0 exactly when the slot byte at
+the same position is 0. Weight byte *j* therefore belongs to slot byte *j*.
+
+**Rigid props (confirmed).** The same palette rule holds on the 132 skinned
+visuals that are not characters (doors, clamps, `Bone01`…`Bone56` rigs under
+`Fbx_Root`). The bone-distance check does not work there because hinge bones
+sit away from their geometry, so these tests were used instead:
+
+- Every palette entry is used: in all 2,157 entries, at least one weighted
+  vertex of the batch uses that slot. Read directly as bone indices, the slots
+  would make every batch drive only the lowest bones. On multi-batch props
+  the palette reaches nearly every bone, while direct indexing leaves many
+  bones with no geometry (`A031A743`: 100% vs 33%; `7822C578`, 54 bones: 96% vs
+  59%).
+- The two leaves of a door share one skin (`Root`, `DoorLiftA1`,
+  `DoorLiftB1`). Through the palette, `6B30598E` binds to `DoorLiftA1` and
+  `6B305990` to `DoorLiftB1`. Read directly, both bind to `Root` and neither
+  door could open. `6B305A2C` and `6B305A2E` (`DoorEntranceB02` and
+  `DoorEntranceA02`) behave the same way.
+- Where geometry and skin share a frame, each part is nearest its palette bone:
+  in `A031A68A` the top clamp sits 6 cm from `BoneClampTop`, while direct
+  indexing would give it to `BoneClampBot`, 11 m away. In `6B30598E` the frame
+  is on `Root` (1 cm) and the leaf on `DoorLiftA1` (15 cm); direct indexing
+  swaps them.
+
+The second leaf of each door pair (`6B305990`, `6B305A2E`) looks mirrored
+against the shared skin (its frame centroid has the opposite sign on one
+axis). The mesh is probably mirrored when placed, so do not use absolute
+distances to check it.
 
 **Scene placement (probable).** Type 13 (114,642 entries) is the generic world
 and game object. Its dependencies include type 25 visuals, 115 buffers, 28
@@ -602,7 +665,8 @@ first record it cannot read, so an importer can still use the bones before it.
 3. **Static meshes.** Start from a type 25 visual. Read its type 27, then the
    type 115 buffers. Decode positions with the sphere at 0x37 **and the w
    component** (§3.3), UVs as s16 / 1024 with V flipped, and normals as
-   10:10:10. Split the buffers by submesh and attach one material per submesh.
+   10:10:10. Split the buffers by submesh and give each submesh the material of
+   its type 27 batch (`materials[x]`, §3.3). Read the 0x14 colour as RGBA.
    Add type 28 colours once their link to a mesh is known.
 4. **Materials.** Use type 30 to connect textures to Principled BSDF slots.
 5. **Skinned meshes.** Build the armature from the visual's type 35 skin. Map
@@ -645,4 +709,6 @@ disagreed in places. The data settles them as follows:
   names, the bone hash **is** the CRC-32 of the name, and type 35 skins do
   carry the same hashes.
 - Skinned vertices index a per-batch palette in type 27, not the skin's bone
-  list directly.
+  list directly. This holds for rigid props as well as characters.
+- Type 25 materials are one per type 27 batch, chosen by the batch's `x`
+  byte, not one per submesh.
