@@ -38,7 +38,9 @@ After installation, the launcher's `Game/` folder
 
 The archive does not store file names. Each entry has a 32-bit key and a type
 byte. The only readable names in the model data are collision object names
-(type 86) and bone names (type 134 skeletons and type 35 skins).
+(type 86) and bone names (type 134 skeletons and type 35 skins). Levels have
+no names, apart from world-group names such as `Bta01_Worlds` in 12 of them
+(type 95, §3.7).
 
 **Byte order.** Most asset data is little-endian, but not all of it: animation
 clip values (floats and packed rotations, §3.6) are **big-endian** while the
@@ -116,26 +118,49 @@ Related entries often have nearby keys (a texture descriptor at *k*, its
 pixels at *k + 1*), but this is not a rule: a collision hull is 1 to 14 keys
 away from its named object, for example.
 
-**Group entries** (`is_group = 1`, 77,346 of them). Their key never also
-belongs to a file entry. `value = (count << 27) | first`, a slice of the
-`u32 count, u32 list[count]` file at key `0x1000`, type 3 (373,155 values).
-**The listed values are not keys in this index**, so these entries have no
-data in the archive. A dependency that resolves to a group entry should be
-treated as missing (for example, 293 of the 18,758 texture-chunk references
-do this). These are not loading bundles, as an earlier draft said.
+**Group entries** (`is_group = 1`, 77,346 of them, confirmed). These are
+assets stored more than once, probably once in the data of each level that
+loads them: in level `0162924F`, 149 of 245 sampled group copies sit right
+after the record that precedes them in the level's list (§3.7). Their key never also belongs to a file entry.
+`value = (count << 27) | first` selects `count` values, starting at `first`,
+from the list file at key `0x1000` (type 3, no dependencies):
+
+```
+u32 n                  // 373,155
+u8  3
+u32 value[n]           // starts at byte 5, so it is not 4-byte aligned
+```
+
+Each listed value is an offset encoded like a file entry's: a copy's
+`u32 size, u32 n_deps` header is at `value * 8 + data_base`. Checked on all
+77,346 groups for the list and on 1,500 random groups for the data: the
+`(first, count)` ranges tile the list exactly (the counts add up to 373,155),
+every copy of a group has the same header, and the copies' bytes are equal
+except that some differ in their last 1 to 4 bytes. Read the first copy.
+
+Group entries are not rare and cannot be skipped. For example, 3,775 type 25
+visuals, 4,329 type 27 geometry headers, 3,501 type 30 materials and 15,500
+type 13 level objects exist only as groups; reading them as missing loses a
+large part of every level. An earlier reading of this list started at byte 4
+instead of 5, so its values matched nothing and groups were taken to have no
+data.
 
 ## 3. Asset types for Blender
 
 The type numbers are the index type byte. Counts are file entries in this
-build (groups excluded).
+build. Group entries (§2.3) add more of most types; unless a section says
+otherwise, its statistics were measured on file entries only.
 
 ### 3.1 How the types link
 
 Followed through the dependency keys (§2.3):
 
 ```
-2 world list ─► 54 world sector ─► 13 game objects ─► 25 visual ...
-                               └─► (also direct refs to 27, 32, 50, 80, 86 …)
+2 level list ─► 54 level manifest (every asset the level loads)
+                 ├► 95 world list (optional group names)
+                 └► 4 world ─► 7 object list ─► 13 object (matrix) ─► 25 visual ...
+                            └► 114 streaming grid, 6, 135, 61     ├► 28 per-instance colours
+                                                                  └► 81 collision ─► 80 hull
 
 25 visual ─► 27 geometry header ─► 115 vertex/index buffers
           │   (draw batches, bone palettes, bounding box)
@@ -252,7 +277,7 @@ Format 8 greyscale textures that look like baked room lighting are common.
 | 25 | 9,549 | Visual: ties one geometry to its materials and optional skin |
 | 27 | 9,602 | Geometry header: draw batches, bone palettes, bounding box |
 | 115 | 12,214 | Vertex and index buffers |
-| 28 | 61,559 | Per-vertex RGBA arrays (`u16 count`, then 4-byte colours); probably baked vertex lighting or colour. Referenced from type 13 and 54, not from 25. |
+| 28 | 61,559 | Per-instance vertex colours for one placed object (`u16 count`, then 4-byte colours). Referenced from type 13, not from 25 (§3.7). |
 
 **Visual (type 25, confirmed).** Dependencies in order: the type 27 geometry,
 then the type 30 materials, then the type 35 skin data or `0xFFFFFFFF`. The
@@ -264,9 +289,9 @@ with 3 materials). In about 113 meshes every `x` is 1; there the materials are
 one per batch, in batch order (`EF702EC6`). With those two rules the material
 count fits in 9,440 of the 9,445 visuals whose geometry parses. The submesh
 count only matches when each batch holds one submesh, which is why an earlier
-sample matched in only 440 of 592 cases. Some material slots resolve to group
-entries and so have no data (§2.3). In 99 visuals the materials are followed by
-a further type 27 key and more materials; these have not been looked at.
+sample matched in only 440 of 592 cases. Many material slots resolve to group
+entries; read those through the group list (§2.3). In 99 visuals the
+materials are followed by a further type 27 key and more materials; these have not been looked at.
 
 **Geometry header (type 27, confirmed).** Dependency 0 is the type 115 key;
 skinned geometry has a second dependency, `0xFFFFFFFF`. The payload groups
@@ -448,12 +473,8 @@ against the shared skin (its frame centroid has the opposite sign on one
 axis). The mesh is probably mirrored when placed, so do not use absolute
 distances to check it.
 
-**Scene placement (probable).** Type 13 (114,642 entries) is the generic world
-and game object. Its dependencies include type 25 visuals, 115 buffers, 28
-colour arrays, 126 textures and other objects. Type 54 (220 entries) is a world
-sector that refers to tens of thousands of assets. Instance transforms are
-probably in type 13, which is needed to rebuild a whole level rather than
-single meshes.
+**Scene placement.** Visuals are placed in levels by type 13 objects; see
+§3.7.
 
 ### 3.4 Collision meshes: type 86 ← type 80 (confirmed)
 
@@ -643,7 +664,244 @@ format 7 or a different track header, such as camera clips `B83006EC`… with
 `18 00 03 07 00 01 cd cd`. That makes 934 clips in all, versions 4 and 5 included. The record walker stops at the
 first record it cannot read, so an importer can still use the bones before it.
 
-### 3.7 Other large types (unknown, likely not needed)
+### 3.7 Levels: types 2, 54, 95, 4, 7, 114 and 13
+
+A **level** (type 54) is made of **worlds** (type 4), the areas that stream in
+and out. Each world has an **object list** (type 7) of placed **objects**
+(type 13). An object carries a world-space matrix, its visual and its own
+vertex colours. Counts below include group entries (§2.3), which are needed
+here: 178 of the 678 worlds and 15,500 of the 130,142 objects exist only as
+groups.
+
+| Type | Files + groups | Role | Status |
+| --- | --- | --- | --- |
+| 2 | 1 + 0 | Root list of levels (key `0x1001`) | Probable |
+| 54 | 220 + 0 | Level manifest: every asset the level loads, with sizes | Confirmed |
+| 95 | 63 + 10 | A level's world list, with optional group names | Probable |
+| 4 | 500 + 178 | World: config chunks and links to its 7, 6, 114 and 135 | Confirmed for the links |
+| 7 | 500 + 178 | World object list: type 13 keys | Confirmed |
+| 114 | 489 + 169 | `TDRG` streaming grid of a world | Confirmed for the header |
+| 13 | 114,642 + 15,500 | Placed object: flags, matrix, visual, colours | Confirmed for matrix and links |
+| 28 | 61,559 + 8,467 | Per-instance vertex colours of one object | Confirmed for the link |
+| 6, 135, 61, 122, 116, 9 | — | Per-world settings and scripts (122 holds script names such as `L0Save_And_Load`; 116 is a large point list, probably navigation; 9 lists type 14 records) | Unknown, not needed |
+
+Many `CHNK` payloads in these types begin with `'CHNK' 'SERI' u32 size,
+u32 n`, where `n` is the number of dependency keys the serialized block uses
+(it equals `n_deps` in the examples checked).
+
+**Level list (type 2, probable).** One entry, key `0x1001`. Its 728
+dependencies are mostly triples of (type 4 world, type 54 level, type 114 grid
+or `0xFFFFFFFF`). The payload is a `SERI` chunk around an `LDB2` table of 221
+records of 2D float points; its meaning is unknown. An importer does not need
+it: list the 220 type 54 entries from the index instead.
+
+**Level manifest (type 54, confirmed).** The dependencies are every asset the
+level loads, in load order: worlds, object lists, objects, visuals, textures,
+clips and so on (up to 22,155 keys; four tiny levels have 3 to 299). The
+payload is a size table:
+
+```
+'CHNK' 'SERI' u32 size, u32 n_deps
+'CHNK' 'FIA1' u32 size, u32 n_deps
+u32 n                     // = n_deps
+u32 record_size[n]        // the dependency's size field + 4
+u32 0
+```
+
+The records are stored mostly in the order of this list, which is where the
+group copies used by the level are found (§2.3). Levels have 1 to 24 worlds
+(median 15) and up to 5,078 objects (median 2,483). One has no objects. They
+are not all different: the 220 manifests give 213 distinct dependency lists
+but only 113 distinct sets of objects. Levels with the same objects probably
+differ only in game mode or scripting. The keys say nothing about which mission
+a level is; label levels by key and, where present, by their type 95 group
+names.
+
+**World list (type 95, probable).** The dependencies are the level's worlds
+(type 4). An `IWOR` chunk holds a per-world table. In 12 of the 73 entries a
+`WORG` chunk also names groups of worlds, one `WRG1` chunk per group:
+
+```
+'CHNK' 'WRG1' u32 size, u32 n
+char name[]               // NUL-terminated, e.g. 'Bta01_Worlds', 'Airlock03_Worlds', 'Skydome01_World'
+u32 flag                  // 0 or 1
+u16 world count           // this group takes the next `count` dependency keys, in order
+u32 id
+```
+
+The group names are the only level names in the archive. They make good
+Blender collection names.
+
+**World (type 4, confirmed for the links).** The payload is `CHNK` chunks
+(`GWWL`, `WCFG`, `FBK `, `WSA `, `GFX `, `COV `, `DTS `, `NAV `, `MISC`,
+`PROP`) that have not been decoded. They are small (about 200 bytes) and
+hold only counts and version numbers; no lighting, sun or fog values were
+found in them or in the linked type 6. Among the dependencies are exactly one type
+7 object list, one type 6, one type 114 grid and one type 135, and sometimes a
+type 95 and a type 61. Their positions in the dependency list vary, so find
+them by type.
+
+**Object list (type 7, confirmed).** The dependencies are type 13 object
+keys. The payload is 8 zero bytes, then one `u32 13` per dependency (the type
+of each), then 4 bytes (all 678 lists). Some keys are in no index entry: in
+level `0162924F` the lists name 4,268 objects, of which 2,274 resolve to nothing.
+Skip those.
+
+**Streaming grid (type 114, confirmed for the header).** 652 of 658 entries
+parse as:
+
+```
+char[4] 'TDRG'
+u32 2
+u32 level count (1-8)
+level[count], 36 bytes each:
+  u32 2
+  f32 origin x, origin y
+  f32 1.0
+  u16 level index (0, 1, 2 …), u16 0xCDCD
+  u32 cells x, cells y
+  f32 cell size x, cell size y
+...                       // further data, not decoded
+```
+
+Level 0 of `2A302888` is 128 × 128 cells of 16 m from (−1000, −1195.6). The
+levels cover the same area at coarser sizes (2,048, 2,400 or 4,096 m across in
+most worlds). 94,682 of 97,236 objects (97%) in 480 sampled worlds lie inside
+their world's grid, which confirms that object positions are world-space
+metres.
+
+**Object (type 13).** Little-endian:
+
+```
+0x00  u32 0
+0x04  u32 flags              // see below
+0x08  u32 unknown            // 0x40, 0x41, 0x60, 0x61 …; type 28, 115 and 126 refs occur only when bit 0 is set
+0x0C  u8[3] unknown
+0x0F  f32 matrix[4][4]       // world transform; not 4-byte aligned
+0x4F  ...                    // variable: properties, some with names such as 'Auto Deactivate Time'
+```
+
+- **Matrix (confirmed).** In 130,139 of the 130,142 objects the four floats at
+  0x1B, 0x2B, 0x3B and 0x4B are (0, 0, 0, 1). The first three groups of four
+  floats are the world-space images of the local X, Y and Z axes, and the fourth
+  is the translation. Evidence: in the 4,073 matrices whose groups have
+  different lengths (non-uniform scale), the groups are mutually perpendicular
+  in 4,058; read as columns they are perpendicular in only 2,446. 107,373
+  matrices are pure rotations, 18,190 have uniform scale, 4,579 non-uniform
+  scale, and 17 are mirrored (negative determinant). In Blender:
+
+  ```python
+  m = struct.unpack_from('<16f', payload, 0x0F)
+  obj.matrix_world = Matrix((m[0:4], m[4:8], m[8:12], m[12:16])).transposed()
+  ```
+
+  Matrices are world-space, not parent-relative. No parent link has been
+  found: a type 13 in dependency 0 (889 objects) is not a parent (median
+  distance 272 m, and it never lists the child).
+- **Flags (confirmed where marked).** The flags word works like a set of
+  component bits: most bits say that a given kind of dependency is present.
+  "Exact" means the bit is set on every object with that dependency and on
+  no other (all 130,142 objects).
+
+  | Bit | Meaning |
+  | --- | --- |
+  | 0x08 | Has a type 25 visual (all 84,903, plus 859 whose visual key is in no index entry). Bits 0x8000 and 0x80000 are almost always set with it. |
+  | 0x20 | Has a type 81 collision reference (exact) |
+  | 0x80 | Has a type 84 (exact) |
+  | 0x800 | Has a type 78 (exact) |
+  | 0x20000 | Has a type 40 (exact) |
+  | 0x10 | Has a type 111 (every type 111 object; 75% of objects with the bit) |
+  | 0x400000 | Has a type 117 skeleton set (98%): an animated character |
+  | 0x800000 | Has a type 52 sound-event record (96%) |
+  | 0x4000000 | Has a type 125 (exact) |
+  | 0x20000000 | Trigger: every object with `TriggerType` properties has it (72% of objects with the bit) |
+  | 0x80000000 | Spawner: 99% of objects with `SpawnerMode` properties have it |
+  | 0x100, 0x200 | Set on nearly all objects (125,792 and 129,020) |
+
+  Other bits are unknown.
+
+**Object dependencies (confirmed unless noted).** Resolve every key through
+the group list where needed (§2.3). The component dependencies always come in
+one fixed order, each present only when its flag is set:
+
+```
+template key, 84, 25 visual, 28 colours, … 78, 81 collision, 52, 40, 117, 120, 125, 14
+```
+
+No pair of these 13 types ever occurs in the opposite order in any of the
+130,142 objects. (Types 111 and 19 also never conflict, but co-occur too rarely
+to place exactly.) Other keys (type 115 and 126 repeats, type 13 links,
+unresolved keys) are interleaved with them, so find each dependency by its
+type rather than by its slot.
+
+| Dependency | Meaning |
+| --- | --- |
+| 0 | A template key: all objects with the same visual share it (13,208 of 13,309 visuals). `0xFFFFFFFF` in 44,853 objects; usually not an index key, a type 13 in 889. Not needed for import. |
+| 1, or 2 after a type 84 | The type 25 visual. 84,903 objects have exactly one; none has two. Objects without one are probably logic (spawners, triggers and the like). |
+| type 28 | The object's own vertex colours (below). |
+| type 115, 126 | Repeats of the visual's own vertex buffer (2,972 of 2,999 sampled) and of texture chunks that type 32 descriptors already list (8,397 of 8,397). They are probably streaming hints. Ignore them and follow the visual instead. |
+| type 81 → 80 | Collision. The type 80 hull is in the visual's local space: in 299 of 300 samples it lies inside the visual's type 27 bounding box. Apply the object's matrix to it as well. |
+| type 84, 78 → 79 | Probably a detection-zone or physics component. Objects that have them are mostly triggers and destructibles (their properties include `TriggerType`, `DetectEnterOnlyOnce` and `Hit points per piece`). Type 84 is about 45 bytes, type 78 about 10 bytes plus a type 79 key, and type 79 (4,976 files) about 127 bytes of flags and floats. Not decoded; not needed for import. |
+| type 13 at later positions | Links to other objects, mostly with flag bit 0x2000000 set (313 objects). Unknown. |
+
+**Per-instance colours (type 28).** `u16 count`, then `count` × 4 bytes,
+then 4 bytes. 70,020 of the 70,026 colour arrays belong to a single object,
+and 3,782 visuals are placed with more than one array, so this is per-instance
+baked lighting.
+
+- **Pairing (confirmed).** `count` equals the vertex count of the object's
+  visual (2,473 of 2,473 sampled), and colour *i* belongs to vertex *i* of the
+  visual's type 115 buffer. Test: vertices duplicated at UV seams (same
+  position and normal) must receive the same baked light. Over 70,874 such
+  pairs in 400 objects, 99% have identical RGB with this pairing (mean
+  difference 0.3), against 22% when shifted by one vertex and 13% when
+  reversed.
+- **Channel order (probable: R, G, B, A in memory order).** In outdoor levels
+  the key light (the sun) is warmer than the fill (the sky). For each level the
+  dominant light direction was fitted from brightness against world-space
+  normals. In the 46 levels whose light comes from overhead, the tint
+  `byte 0 − byte 2` rises on surfaces facing that light in 33 levels and falls
+  in 1 (median correlation +0.30). For example, in `0162923C` sun-facing
+  vertices average (74, 56, 24) and those facing away (31, 28, 21): sunlight
+  much warmer than the shade if byte 0 is red, cyan sunlight if it is blue.
+  This matches the R, G, B, A order of the mesh colour at 0x14 (§3.3). It is
+  a physical argument, not a shader read, but a strong one.
+- **Scale (unknown).** Values are dark: the brightest channel has a median of
+  20 and a 99th percentile of 159, and 0.34% of vertices clip at 255. The data
+  is stored with headroom and the shader must multiply it up, but the factor
+  is not in the archive data that was examined (world config, type 6). In
+  Blender, start with a factor of 2 to 4 and adjust by eye.
+- **Alpha (unknown).** 255 in 60% of vertices. It is not sun visibility: it
+  does not follow facing (correlation with the light direction about 0), and
+  downward faces have as much alpha 255 as upward ones. It is constant within
+  345 of 600 sampled objects, equals the mesh's own 0x14 alpha in 57% of
+  vertices (correlation 0.35), and is identical across two instances of the
+  same visual in 98 of 200 pairs. Keep it as a separate attribute.
+
+In Blender, store the array as a per-instance colour attribute.
+Because it belongs to the object and not the mesh, a mesh shared by linked
+duplicates cannot carry it: make a copy of the mesh, or keep the colours out of
+the shading.
+
+**Importing a level.**
+
+1. Pick a type 54 level. For each type 4 world among its dependencies, make a
+   Blender collection, named by the type 95 group if there is one.
+2. Read the world's type 7 list, skip keys that resolve to nothing, and read
+   each type 13 object, resolving groups (§2.3).
+3. For each object with a visual, import the visual once (§3.3) and place a
+   linked duplicate with the matrix above. Add collision from the type 81 → 80
+   hull with the same matrix if wanted.
+4. Type 13 objects in the manifest that no world list reaches (215 of 2,213 in
+   level `0162924F`) can go in a separate collection.
+
+In level `0162924F` this reaches 1,998 of the manifest's 2,213 objects. A
+top-down point render of that level with the matrix rule above gives a
+coherent plan (streets, building blocks, a curved road). It does not by itself
+prove the rotation direction, because most rotations are about Z; the
+perpendicularity test above does.
+
+### 3.8 Other large types (unknown, likely not needed)
 
 | Type | Count | Notes |
 | --- | --- | --- |
@@ -653,12 +911,14 @@ first record it cannot read, so an importer can still use the bones before it.
 | 145 | 42 | Up to 900 KB each. Refers to itself by key. Navigation/AI data. |
 | 140 | 77 | Records of float vectors, such as spherical-harmonic or light-probe coefficients. |
 | 38 | 224 | Shader binding (`eSID_MainOutput`). |
-| 4, 54, 61, 95 | — | `CHNK…` serialized world, AI and config chunks. |
+| 6, 61, 135 | 500, —, 495 | Per-world `CHNK` and settings data (§3.7). |
 
 ## 4. Suggested import order
 
-1. **Index browser.** Open the four parts, list file entries by type, and
-   follow dependency keys. `big.py` already does the first two.
+1. **Index browser.** Open the four parts, list file and group entries by
+   type, and follow dependency keys, reading group entries through the list
+   at key `0x1000` (§2.3). `big.py` already does the first two, but its
+   `group_members()` reads the wrong key and offset.
 2. **Textures.** Read type 32, inflate the type 126 chunks, join the mips,
    byte-swap format 39, decode format 40 (CTX1) to RGBA, and write DDS. Load
    the DDS in Blender as an image.
@@ -675,8 +935,9 @@ first record it cannot read, so an importer can still use the bones before it.
 6. **Animation.** Decode version 6 type 50 clips into actions. Match records to
    bones by `crc32(name)` and convert the absolute local keys to pose space.
    Use type 134 only for a reference human rig.
-7. **Levels.** Use the type 13 objects and type 54 sectors for transforms and
-   instancing.
+7. **Levels.** Pick a type 54 level, make a collection per type 4 world, and
+   place each type 13 object's visual as a linked duplicate with its matrix
+   (§3.7). Add the type 28 colours per instance.
 
 Update this file as each "probable" item is confirmed, and record the sample
 key you checked it against.
@@ -688,9 +949,11 @@ disagreed in places. The data settles them as follows:
 
 - The second word of a file header is the dependency count (FORMATS.md was
   right; "flags" was wrong).
-- The group list is at key `0x1000`, not key 0. `YetiBig.group_members()` in
-  `big.py` looks it up at key 0 and so returns empty lists. The listed values
-  are not keys in this index in any case.
+- The group list is at key `0x1000`, not key 0, and its values start at byte
+  5, not 4. `YetiBig.group_members()` in `big.py` looks it up at key 0 and so
+  returns empty lists. The values are data offsets ÷ 8, not keys: group
+  entries are assets stored several times, not missing data or loading
+  bundles.
 - In type 126, the two bytes after the total are the first mip and the mip
   count of that chunk, not "missing top mips" or "chunk index".
 - Format 5 is uncompressed 32-bit colour, not DXT5; format 12 is the DXT5-style
@@ -712,3 +975,7 @@ disagreed in places. The data settles them as follows:
   list directly. This holds for rigid props as well as characters.
 - Type 25 materials are one per type 27 batch, chosen by the batch's `x`
   byte, not one per submesh.
+- Type 54 is a level manifest (its dependency list plus a size table), not a
+  sector holding transforms. Transforms are the world-space matrices in type
+  13 at payload offset 0x0F.
+- Type 28 colours belong to one placed object (type 13), not to a mesh.
