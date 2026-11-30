@@ -324,7 +324,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
             let p = Process(); p.executableURL = runtime.appendingPathComponent("grfs"); p.currentDirectoryURL = runtime
             // Match the M3-tested path: on-demand pipelines, bounded draw extents.
             // Keep synchronous gameplay compilation and persistent shader storage.
-            p.arguments = ["--game_data_root="+updatedGame.path,"--update_data_root="+titleUpdate.assets.path,"--user_data_root="+user.path,"--cache_root="+activeCache.path,"--log_file="+preparationLogs.appendingPathComponent("game.log").path,"--gpu_plugin=metal","--grfs_output_resolution=native","--grfs_present_limit=0","--mnk_mode",fullscreenArgument(config: user.appendingPathComponent("grfs.toml")),"--readback_resolve=fast","--readback_memexport=true","--allow_game_relative_writes=false","--gpu_allow_invalid_fetch_constants=true","--async_shader_compilation=false","--execute_unclipped_draw_vs_on_cpu=true","--log_level=info"]
+            p.arguments = ["--game_data_root="+updatedGame.path,"--update_data_root="+titleUpdate.assets.path,"--user_data_root="+user.path,"--cache_root="+activeCache.path,"--log_file="+preparationLogs.appendingPathComponent("game.log").path,"--gpu_plugin=metal","--grfs_present_limit=0","--mnk_mode",fullscreenArgument(config: user.appendingPathComponent("grfs.toml")),"--readback_resolve=fast","--readback_memexport=true","--allow_game_relative_writes=false","--gpu_allow_invalid_fetch_constants=true","--async_shader_compilation=false","--execute_unclipped_draw_vs_on_cpu=true","--log_level=info"]
             let restart = RestartRequest(directory: logs)
             var env = ProcessInfo.processInfo.environment
             env.merge(restart.environment) { _, new in new }

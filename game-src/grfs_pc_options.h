@@ -218,27 +218,49 @@ class Dialog final : public rex::ui::ImGuiDialog {
     int display_mode = rex::cvar::GetFlagByName("fullscreen") == "true" ? 0 : 1;
     if (ImGui::Combo(Text("Display mode", "Modo de pantalla"), &display_mode, display_modes, 2))
       Set("fullscreen", display_mode == 0 ? "true" : "false");
-    const char* resolutions[] = {"1280 x 720", "1600 x 900", "1920 x 1080", "Native / Nativa"};
+    if (display_mode == 1) {
+      constexpr const char* sizes[] = {"960 × 540", "1280 × 720", "1600 × 900", "1920 × 1080"};
+      constexpr const char* widths[] = {"960", "1280", "1600", "1920"};
+      constexpr const char* heights[] = {"540", "720", "900", "1080"};
+      int size_index = -1;
+      const auto width = rex::cvar::GetFlagByName("window_width");
+      const auto height = rex::cvar::GetFlagByName("window_height");
+      for (int i = 0; i < 4; ++i) {
+        if (width == widths[i] && height == heights[i]) size_index = i;
+      }
+      if (ImGui::Combo(Text("Window size", "Tamaño de ventana"), &size_index, sizes, 4)) {
+        Set("window_width", widths[size_index]);
+        Set("window_height", heights[size_index]);
+      }
+      ImGui::TextWrapped("%s", Text("Save and restart to apply the window size.",
+                                    "Guarda y reinicia para aplicar el tamaño de ventana."));
+    }
+    const char* resolutions[] = {"1280 × 720", "1600 × 900", "1920 × 1080", "Native / Nativa"};
     const char* resolution_ids[] = {"720", "900", "1080", "native"};
-    auto resolution = rex::cvar::GetFlagByName("grfs_output_resolution");
+    const auto resolution = rex::cvar::GetFlagByName("grfs_output_resolution");
     int resolution_choice = resolution == "720" ? 0 : resolution == "900" ? 1 : resolution == "1080" ? 2 : 3;
-    if (ImGui::Combo(Text("Output resolution limit", "Limite de resolucion de salida"),
-                     &resolution_choice, resolutions, 4))
+    if (ImGui::Combo(Text("Output resolution limit", "Límite de resolución de salida"),
+                     &resolution_choice, resolutions, 4)) {
       Set("grfs_output_resolution", resolution_ids[resolution_choice]);
-    ImGui::TextWrapped("%s", Text("Save and restart to apply. Works in native fullscreen. Preserves aspect ratio; does not change Xbox internal resolution.",
-      "Guarda y reinicia para aplicar. Funciona en pantalla completa nativa. Conserva la proporcion; no cambia la resolucion interna de Xbox."));
+    }
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("%s", Text("Native fullscreen. Save and restart to apply.",
+                                   "Pantalla completa nativa. Guarda y reinicia para aplicar."));
+    bool spatial = rex::cvar::GetFlagByName("grfs_metalfx_spatial") == "true";
+    if (ImGui::Checkbox("MetalFX Spatial", &spatial))
+      Set("grfs_metalfx_spatial", spatial ? "true" : "false");
+    ImGui::SameLine();
+    bool fxaa = rex::cvar::GetFlagByName("grfs_fxaa") == "true";
+    if (ImGui::Checkbox("FXAA", &fxaa)) Set("grfs_fxaa", fxaa ? "true" : "false");
+    ImGui::SameLine();
+    bool frame_metrics = rex::cvar::GetFlagByName("grfs_frame_metrics") == "true";
+    if (ImGui::Checkbox(Text("Log frame metrics", "Registrar tiempos de cuadro"), &frame_metrics))
+      Set("grfs_frame_metrics", frame_metrics ? "true" : "false");
     ImGui::Separator();
-    const char* limits[] = {Text("Unlimited", "Sin limite"), "30 FPS", "60 FPS", "120 FPS"};
-    const char* limit_ids[] = {"0", "30", "60", "120"};
-    auto limit=rex::cvar::GetFlagByName("grfs_present_limit");
-    int limit_choice=limit=="30"?1:limit=="60"?2:limit=="120"?3:0;
-    if(ImGui::Combo(Text("Presentation FPS limit", "Limite de FPS de presentacion"),&limit_choice,limits,4))
-      Set("grfs_present_limit",limit_ids[limit_choice]);
-    ImGui::TextWrapped("%s",Text("Applies immediately. Save to remember. Limits presentation, not game speed or new frames generated.",
-      "Se aplica al instante. Guarda para recordar. Limita la presentacion, no la velocidad del juego ni los cuadros nuevos que genera."));
+    ImGui::TextUnformatted(Text("Presentation: Unlimited", "Presentacion: Sin limite"));
     ImGui::Separator();
     bool hud = rex::cvar::GetFlagByName("grfs_performance_hud") == "true";
-    if (ImGui::Checkbox(Text("Performance HUD", "HUD de rendimiento"), &hud)) {
+    if (ImGui::Checkbox(Text("Enable Metal HUD", "Activar HUD de Metal"), &hud)) {
       Set("grfs_performance_hud", hud ? "true" : "false");
       ApplyPerformanceHUD(hud);
     }
@@ -341,4 +363,13 @@ REXCVAR_DEFINE_COMMAND_ARGS(grfs_notify_screen, [](std::string_view screen) {
 
 REXCVAR_DEFINE_INT32(grfs_present_limit, 0, "GRFS/Display",
     "Host presentation limit: 0 (unlimited), 30, 60 or 120; does not change guest timing")
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+
+REXCVAR_DEFINE_BOOL(grfs_metalfx_spatial, false, "GRFS/Display",
+    "Use MetalFX Spatial to upscale the guest image")
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+REXCVAR_DEFINE_BOOL(grfs_fxaa, false, "GRFS/Display", "Apply FXAA to the guest image")
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+REXCVAR_DEFINE_BOOL(grfs_frame_metrics, false, "GRFS/Performance",
+    "Log guest frame cadence, new presentations and host presentation cadence")
     .lifecycle(rex::cvar::Lifecycle::kHotReload);

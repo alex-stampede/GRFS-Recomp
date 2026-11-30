@@ -9,6 +9,14 @@
 <p align="center"><strong>Ghost Recon Future Soldier for Xbox 360, recompiled for Apple Silicon with a native Metal renderer.</strong><br>Bring your own ISO. Play Campaign, Gunsmith and Guerrilla. Keep your installed game and saves when updating.</p>
 <p align="center"><a href="https://github.com/alex-stampede/GRFS-Recomp/releases/latest"><strong>Download for Mac</strong></a> · <a href="#install-dlc">Install DLC</a> · <a href="#getting-started">Getting started</a> · <a href="CONTRIBUTING.md">Contribute</a> · <a href="#known-issues">Known issues</a> · <a href="#support-the-project">Support</a></p>
 
+## Native Metal — 3.1.6
+
+[Version 3.1.6](https://github.com/alex-stampede/GRFS-Recomp/releases/tag/v3.1.6) adds independent **MetalFX Spatial** and **FXAA** options under **Extras → Options → F5**. FXAA smooths edges at the game's source resolution before upscaling. Both filters reuse their results when Metal presents the same game frame again. They are off by default.
+
+F5 also offers a fullscreen output resolution limit and optional frame timing logs. Choose **Save and restart** to apply output size changes. With **Log frame metrics** enabled, the session's `game.log` reports new game frames, host presentations and the largest gap between game frames in each reporting interval. The existing signed updater, TU3 installation and DLC checklist carry forward.
+
+On M4 Pro at 1080p, the startup sequence produced about 30 new game frames per second while Metal presented about 60 times per second, with the filters both on and off. In-mission drops reported on M4 Air still need testing.
+
 ## Native Metal — 3.1.5
 
 [Version 3.1.5](https://github.com/alex-stampede/GRFS-Recomp/releases/tag/v3.1.5) shows the game version and the three DLC installation statuses in the launcher. **Install DLC…** is available while any supported pack is missing.
