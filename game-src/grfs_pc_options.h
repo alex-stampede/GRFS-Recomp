@@ -11,6 +11,7 @@
 #include <rex/ui/keybinds.h>
 #include <rex/input/mnk/mnk_input_driver.h>
 #include <imgui.h>
+#include "grfs_online_menu.h"
 
 // Guest callbacks only publish state. All ImGui work stays on the UI thread.
 namespace grfs::options {
@@ -25,6 +26,14 @@ inline void NotifyVisibility() {
   std::lock_guard<std::mutex> lock(visibility_mutex);
   if (visibility_changed) visibility_changed();
 }
+inline bool SetOnlineMode(grfs::online::Mode mode) {
+  if (grfs::online::current_mode.exchange(mode) == mode) return false;
+  grfs::online::screen_generation.fetch_add(1);
+  grfs::online::toggle_controls.store(false);
+  NotifyVisibility();
+  return true;
+}
+
 inline void ApplyPerformanceHUD(bool enabled) {
 #if REX_PLATFORM_MAC
   using Setter = void (*)(int, int);
@@ -357,6 +366,12 @@ REXCVAR_DEFINE_COMMAND(grfs_notify_options_close, [] { grfs::options::NotifyClos
                        "GRFS/Internal", "Native options close notification").debug_only();
 REXCVAR_DEFINE_COMMAND_ARGS(grfs_notify_screen, [](std::string_view screen) {
   REXLOG_INFO("[GRFS SCREEN] {}", screen);
+  using grfs::online::Mode;
+  auto mode = Mode::None;
+  if (screen == "Multiplayer.feu") mode = Mode::PvP;
+  else if (screen == "Campaign.feu") mode = Mode::Campaign;
+  else if (screen == "HoldTheLine.feu") mode = Mode::Guerrilla;
+  grfs::options::SetOnlineMode(mode);
   if (screen == "Options.feu") grfs::options::NotifyOpen();
   else grfs::options::NotifyClose();
 }, "GRFS/Internal", "Native menu screen notification").debug_only();

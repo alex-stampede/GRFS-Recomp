@@ -366,7 +366,16 @@ final class Launcher: NSObject, NSApplicationDelegate {
             env["MTL_HUD_ENABLED"] = "1"
             env["MTL_HUD_ALIGNMENT"] = "topright"
             env["MTL_HUD_SHOW_ZERO_METRICS"] = "0"
-            env["DYLD_INSERT_LIBRARIES"] = runtime.appendingPathComponent("libGRFSWindowTitle.dylib").path
+            for key in ["GRFS_PVP_DIRECT_PEER", "GRFS_PVP_TEST_NODE", "GRFS_PVP_LOOPBACK",
+                        "GRFS_PVP_RELAY_SLOT", "GRFS_PVP_RELAY_PORT", "GRFS_PVP_RELAY_COOKIE"] {
+                env.removeValue(forKey: key)
+            }
+            env["GRFS_ROOM_RELAY"] = env["GRFS_ROOM_RELAY"] ??
+                Bundle.main.object(forInfoDictionaryKey: "GRFSRoomRelayURL") as? String
+            env["GRFS_ROOM_HOST_KEY"] = env["GRFS_ROOM_HOST_KEY"] ?? home.appendingPathComponent("room-creation.key").path
+            env["GRFS_ROOM_HELPER"] = Bundle.main.url(forResource: "grfs-room", withExtension: nil)?.path
+            env["DYLD_INSERT_LIBRARIES"] = ["libGRFSWindowTitle.dylib", "libLANProbe.dylib", "libGRFSOnlineMenu.dylib"]
+                .map { runtime.appendingPathComponent($0).path }.joined(separator: ":")
             if Bundle.main.object(forInfoDictionaryKey:"GRFSFullscreenTrace") as? Bool == true { env["GRFS_FULLSCREEN_TRACE"] = "1" }
             if captureOnly {
                 env["GRFS_SAFE_PREWARM"]="0";env["GRFS_RECORD_CATALOG"]="1"
@@ -379,7 +388,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
             env["GRFS_WINDOW_TITLE"]="Ghost Recon Future Soldier Recomp 2.1 — Native Metal"
             env.removeValue(forKey:"GRFS_METAL_PROFILE")
             env.removeValue(forKey: "GRFS_METAL_BLACK_PROBE")
-            env["GRFS_WINDOW_TITLE"]="Ghost Recon Future Soldier Recomp — Title Update 3"
+            env["GRFS_WINDOW_TITLE"]="Ghost Recon Future Soldier Recomp 4.1.1"
             for key in ["GRFS_METAL_FSI_PROBE", "GRFS_METAL_FSI_REPLAY", "GRFS_METAL_FSI_LIVE",
                         "GRFS_METAL_NATIVE_BIAS_PROBE"] {
                 env.removeValue(forKey: key)

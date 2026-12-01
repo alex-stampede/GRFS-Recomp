@@ -8,6 +8,14 @@
 
 # Changelog
 
+## 4.1.1
+
+- Added online System Link PvP, Campaign co-op and Guerrilla co-op, public room lists and private invitation codes.
+- Closed the online room panel when a match begins loading.
+- Raised the native Metal uniform-buffer pool limit from 12 to 16.
+- Documented the multiplayer flow and the image softness that can result from combining FXAA with MetalFX Spatial.
+
+
 ## 0.10.0.11 — October 28, 2026
 
 - Simplify control flow in three exact pixel shader variants (C8B7, FBF5 and D204), retaining texture operations, precision and shader interfaces.

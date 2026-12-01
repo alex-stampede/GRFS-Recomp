@@ -6,8 +6,16 @@
   <img src="https://img.shields.io/badge/renderer-Native%20Metal-142d3a?style=flat-square&logo=apple&logoColor=white" alt="Native Metal">
   <img src="https://img.shields.io/badge/status-experimental-e6b766?style=flat-square" alt="Experimental">
 </p>
-<p align="center"><strong>Ghost Recon Future Soldier for Xbox 360, recompiled for Apple Silicon with a native Metal renderer.</strong><br>Bring your own ISO. Play Campaign, Gunsmith and Guerrilla. Keep your installed game and saves when updating.</p>
-<p align="center"><a href="https://github.com/alex-stampede/GRFS-Recomp/releases/latest"><strong>Download for Mac</strong></a> · <a href="#install-dlc">Install DLC</a> · <a href="#getting-started">Getting started</a> · <a href="CONTRIBUTING.md">Contribute</a> · <a href="#known-issues">Known issues</a> · <a href="#support-the-project">Support</a></p>
+<p align="center"><strong>Ghost Recon Future Soldier for Xbox 360, recompiled for Apple Silicon with a native Metal renderer.</strong><br>Bring your own ISO. Play Campaign, Gunsmith and Guerrilla. Host or join online PvP and co-op rooms. Keep your installed game and saves when updating.</p>
+<p align="center"><a href="https://github.com/alex-stampede/GRFS-Recomp/releases/latest"><strong>Download for Mac</strong></a> · <a href="#install-dlc">Install DLC</a> · <a href="#getting-started">Getting started</a> · <a href="#online-multiplayer">Online multiplayer</a> · <a href="CONTRIBUTING.md">Contribute</a> · <a href="#known-issues">Known issues</a> · <a href="#support-the-project">Support</a></p>
+
+## Native Metal — 4.1.1
+
+[Version 4.1.1](https://github.com/alex-stampede/GRFS-Recomp/releases/tag/v4.1.1) adds online PvP, Campaign co-op and Guerrilla co-op through System Link and a shared relay. Each mode has a **Servers** list for public rooms and an invite-code option for private rooms. The room panel closes when the game loads a match.
+
+The Metal uniform-buffer pool can grow to **16 buffers**, with 64 pages per buffer. In a warmed-cache M4 Pro test at 3420 × 2148, the pool went from 31 to 2 command-buffer rotations per second and accumulated 87 ms of waits per second compared with 121 ms before. Both runs held 30 new game frames per second in the tested scene.
+
+**MetalFX Spatial upscaling** is available under **Extras → Options → F5**. FXAA smooths edges before MetalFX scales the image. Using both can make fine details and text look soft or blurry. For a sharper image, leave MetalFX Spatial on and turn FXAA off.
 
 ## Native Metal — 3.1.6
 
@@ -68,7 +76,7 @@ The current release uses the native Metal backend ported from XeniOS, static Pow
 | Additional testing | MacBook Air M3, 8 GB memory |
 | Storage | Extracted game plus temporary installation/update files and shader data |
 
-The owner reports substantially smoother play with native output and unlimited presentation. This is user feedback, **not a controlled cross-device 60 FPS benchmark**. Intel Macs, other disc revisions and online multiplayer are not validated.
+The owner reports substantially smoother play with native output and unlimited presentation. This is user feedback, **not a controlled cross-device 60 FPS benchmark**. Testing covers Apple Silicon Macs with the supported disc revision. The host presentation rate and the rate of new game frames are measured separately.
 
 ## Install DLC
 
@@ -77,6 +85,22 @@ The owner reports substantially smoother play with native output and unlimited p
 3. Wait for the progress bar to finish, then select **Play Game**. The checklist marks installed packs in the standard launcher profile, including packs installed in previous versions. The installer imports only missing or incomplete packs from the selected folder.
 
 The download includes TU3. DLC packages and the original Xbox 360 ISO are supplied locally by the player.
+
+## Online multiplayer
+
+Everyone needs **4.1.1**, an installed compatible game, and an internet connection for public or invite-only rooms. Open the game with **Play Game**. The room controls are inside the game.
+
+1. **Pick the same mode.** Open **Multiplayer** for PvP, **Campaign** for co-op missions, or **Guerrilla** for co-op waves. For Campaign, select a saved game or create a campaign to enter the Campaign menu.
+2. **Select System Link.** Under **Connection**, choose **System Link** on every Mac. This exposes **Local Games** and the game's native lobby.
+3. **Create a public room.** The host selects **Create Public Room**, enters a name, then selects **Host Match** in Multiplayer or Guerrilla, or **Host Game** in Campaign.
+4. **Join from Servers.** Guests open **Servers** in the same mode, select the named room, and then select the host's match in **Local Games**. Use **Refresh** if the room was just created.
+5. **Start together.** Wait for everyone to appear in the game's lobby. Start the PvP match, Campaign mission or Guerrilla wave from there. Campaign and Guerrilla rooms support up to four players. Campaign progress is saved by the host.
+
+For an **invite-only room**, the host uses **Create Private Room** and shares the resulting code. Guests choose **Join with Code** and then select the match in **Local Games**. Creating a private room on the preview relay requires a creation key from its operator. Guests only need the invitation code. Public hosting is available from the same menu.
+
+For play on the **same local network**, set **LAN settings** on each Mac to the other Mac's local IPv4 address and use **System Link**. The in-game overlay's **Disconnect** button leaves the relay room. In Campaign and Guerrilla, **F7** can reopen room controls while still in the native lobby.
+
+Internet rooms depend on the availability of the experimental relay. Public rooms disappear when the host disconnects. For an independently hosted relay, see the [relay source and setup](online/README.md).
 
 ## PC settings and controls
 
@@ -129,7 +153,8 @@ Mouse-look is **off by default** in this build: use the arrow keys for the camer
 | Renderer | Native Metal in the current release; legacy Vulkan/MoltenVK in 0.10.x |
 | Campaign | Gameplay, continuation, and saving a new campaign tested |
 | Gunsmith / firing range | Accessible; intermittent material defects remain |
-| Guerrilla | Playable in tested sections |
+| Guerrilla | Solo and online co-op tested |
+| Online multiplayer | System Link PvP, Campaign co-op and Guerrilla co-op with a shared relay |
 | Controls | Keyboard/mouse playtested; controller behavior needs more hardware testing |
 | Display | Native output; unlimited host presentation; fullscreen/windowed support |
 | HUD | Apple's Metal HUD, enabled/disabled from F5 |
@@ -139,7 +164,8 @@ Mouse-look is **off by default** in this build: use the arrow keys for the camer
 ## Known issues
 
 - The 3.1.1 flash fix still needs extended campaign coverage and a retest on M3 Air.
-- New scenes and effects can briefly pause while shaders or pipelines compile.
+- New scenes and effects can briefly pause while shaders or pipelines compile. Campaign frame pacing can still dip in heavier scenes.
+- Online room discovery and joining depend on the availability of the preview relay.
 
 Previously reported Gunsmith and loading-screen HUD glitches and shadow flashes are awaiting a targeted retest on 3.1.1.
 

@@ -11,6 +11,7 @@
 #include <rex/cvar.h>
 #include <rex/input/input_system.h>
 #include "grfs_pc_options.h"
+#include "grfs_online_menu.h"
 #include <rex/ui/keybinds.h>
 #include <rex/input/mnk/mnk_input_driver.h>
 #include "grfs_frame_counter.h"
@@ -65,18 +66,34 @@ class GrfsApp : public rex::ReXApp {
     // A registered empty ImGui dialog still forces continuous host repaints.
     // Keep the object alive, but attach it only while native Options is open.
     drawer->RemoveDialog(pc_options_.get());
+    online_menu_ = std::make_unique<grfs::online::Menu>(drawer, pc_font_);
+    drawer->RemoveDialog(online_menu_.get());
     grfs::options::visibility_changed = [this, alive = pc_alive_] {
       app_context().CallInUIThreadDeferred([this, alive] {
         if (!alive->load()) return;
-        if (!pc_options_) return;
-        if (grfs::options::native_open.load()) pc_drawer_->AddDialog(pc_options_.get());
-        else pc_drawer_->RemoveDialog(pc_options_.get());
+        const bool options_visible = grfs::options::native_open.load();
+        const bool online_visible = grfs::online::current_mode.load() != grfs::online::Mode::None;
+        if (options_visible != pc_options_attached_) {
+          if (options_visible) pc_drawer_->AddDialog(pc_options_.get());
+          else pc_drawer_->RemoveDialog(pc_options_.get());
+          pc_options_attached_ = options_visible;
+        }
+        if (online_visible != online_menu_attached_) {
+          if (online_visible) pc_drawer_->AddDialog(online_menu_.get());
+          else pc_drawer_->RemoveDialog(online_menu_.get());
+          online_menu_attached_ = online_visible;
+        }
       });
     };
     grfs::options::ApplyPerformanceHUD(rex::cvar::GetFlagByName("grfs_performance_hud") == "true");
     rex::ui::RegisterBind("bind_grfs_pc_options", "F5", "PC settings inside game Options", [] {
       if (grfs::options::native_open.load())
         grfs::options::panel_open = !grfs::options::panel_open.load();
+    });
+    rex::ui::RegisterBind("bind_grfs_coop_controls", "F7", "Show or hide co-op room controls", [] {
+      const auto mode = grfs::online::current_mode.load();
+      if (mode == grfs::online::Mode::Campaign || mode == grfs::online::Mode::Guerrilla)
+        grfs::online::toggle_controls.store(true);
     });
     rex::ui::RegisterBind("bind_grfs_mouse_capture", "F6",
         "Capture / release mouse camera (F6)", [] {
@@ -102,6 +119,7 @@ class GrfsApp : public rex::ReXApp {
     }
     grfs::options::restart_game = {};
     grfs::options::ApplyPerformanceHUD(false);
+    online_menu_.reset();
     pc_options_.reset();
   }
 
@@ -126,6 +144,9 @@ class GrfsApp : public rex::ReXApp {
   rex::ui::ImGuiDrawer* pc_drawer_ = nullptr;
   ImFont* pc_font_ = nullptr;
   std::unique_ptr<grfs::options::Dialog> pc_options_;
+  std::unique_ptr<grfs::online::Menu> online_menu_;
+  bool pc_options_attached_ = false;
+  bool online_menu_attached_ = false;
   std::shared_ptr<std::atomic<bool>> pc_alive_ = std::make_shared<std::atomic<bool>>(true);
 
   // Override virtual hooks for customization:
