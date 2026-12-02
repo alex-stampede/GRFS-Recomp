@@ -22,7 +22,7 @@ final class ShaderPreparation {
         text.textColor = NSColor(calibratedWhite:0.9,alpha:1)
         text.frame=NSRect(x:24,y:73,width:510,height:48)
         let bar=NSProgressIndicator(frame:NSRect(x:24,y:40,width:510,height:18));bar.isIndeterminate=true;bar.style = .bar;bar.startAnimation(nil)
-        let note=NSTextField(labelWithString:inventorySummary ?? "Primera apertura: aprende variantes. Siguientes: prepara las conocidas.")
+        let note=NSTextField(labelWithString:inventorySummary ?? "Preparando las variantes Metal guardadas en esta Mac.")
         note.textColor = .systemTeal
         note.font = .systemFont(ofSize:11);note.frame=NSRect(x:24,y:12,width:520,height:18)
         for v in [title,text,bar,note] as [NSView]{win.contentView?.addSubview(v)}
@@ -60,9 +60,10 @@ final class ShaderPreparation {
             let done=(json["done"]as? NSNumber)?.doubleValue ?? 0,total=(json["total"]as? NSNumber)?.doubleValue ?? 0
             let fraction=total>0 ? min(1,done/total):0
             var value=0.0;var status="Revisando la caché compatible…"
+            if phase=="msl"{value=100*fraction;status="Preparando shaders Metal: \(Int(done)) / \(Int(total))"}
             if phase=="shaders"{value=20*fraction;status="Traduciendo shaders conocidos: \(Int(done)) / \(Int(total))"}
             if phase=="pipelines"{value=20+80*fraction;status="Preparando pipelines conocidos: \(Int(done)) / \(Int(total))"}
-            if phase=="ready"{value=100;status=total>0 ? "Preparación terminada. Abriendo el juego…":"Sin pipelines conocidos aún. Se registrarán mientras juegas."}
+            if phase=="ready"{value=100;status=total>0 ? "Preparación terminada. Abriendo el juego…":"Aún no hay shaders guardados. Abriendo el juego…"}
             self.progressBar?.stopAnimation(nil);self.progressBar?.isIndeterminate=false;self.progressBar?.doubleValue=value
             let elapsed=Int(Date().timeIntervalSince(self.prepStarted))
             self.progressLabel?.stringValue="\(Int(value))% — \(status)\nTiempo transcurrido: \(elapsed) s"
