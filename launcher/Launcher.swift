@@ -117,6 +117,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
     let percent = NSTextField(labelWithString: "0%")
     let bar = GRFSProgressIndicator()
     let button = GRFSActionButton(title: "Choose ISO…", target: nil, action: nil)
+    let prepareShadersButton = GRFSActionButton(title: "Prepare Shaders and Play", target: nil, action: nil)
     let dlcButton = GRFSActionButton(title: "Install DLC…", target: nil, action: nil)
     let dlcChecklist = NSStackView()
     let dlcLabels = DLCPackage.supported.map { _ in NSTextField(labelWithString: "") }
@@ -180,6 +181,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
             label.setAccessibilityLabel("\(package.name), \(present ? "installed" : "not installed")")
         }
         dlcChecklist.isHidden = false
+        prepareShadersButton.isEnabled = updatedGame != nil && !busy && child == nil
         dlcButton.isEnabled = !busy && child == nil && installed.count < DLCPackage.supported.count
         dlcButton.toolTip = installed.count == DLCPackage.supported.count ? "All supported DLC is installed." : nil
     }
@@ -198,6 +200,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
         busy = true
         button.isEnabled = false
         dlcButton.isEnabled = false
+        prepareShadersButton.isEnabled = false
         update(0, "Preparing DLC installation…")
         let installer = DLCInstallation(
             helper: resources.appendingPathComponent("Game.app/Contents/MacOS/InstallDLC"),
@@ -288,12 +291,13 @@ final class Launcher: NSObject, NSApplicationDelegate {
     }
     let shaderPreparation = ShaderPreparation()
     var extractingShaderCatalog=false
-    func startGame() {
-        guard child == nil else { return }
-        startPreparedGame(extractedCatalog:nil)
-    }
-    func startPreparedGame(extractedCatalog:URL?) {
+    @objc func prepareShadersAndPlay() { startGame(prepareShaders: true) }
+
+    func startGame(prepareShaders: Bool = false) {
         guard child == nil, !busy, let updatedGame else { return }
+        startPreparedGame(updatedGame, prepareShaders: prepareShaders)
+    }
+    private func startPreparedGame(_ updatedGame: URL, prepareShaders: Bool) {
         do {
             let runtime = Bundle.main.resourceURL!.appendingPathComponent("Game.app/Contents/MacOS")
             let user = profile, cache = home.appendingPathComponent("CacheTU3"), logs = home.appendingPathComponent("Logs")
@@ -329,10 +333,10 @@ final class Launcher: NSObject, NSApplicationDelegate {
             var env = ProcessInfo.processInfo.environment
             env.merge(restart.environment) { _, new in new }
             env["GRFS_SAFE_PREWARM"]="0"
-            env["GRFS_PREPARE_CACHED_MSL"] = captureOnly ? "0" : "1"
+            let shouldPrepareShaders = prepareShaders && !captureOnly
+            env["GRFS_PREPARE_CACHED_MSL"] = shouldPrepareShaders ? "1" : "0"
             let candidates=["CacheCombinedFlowV1","CacheTextureExponentV1","CachePersistent","CachePersistentTest","Cache","Diagnostics/CachePrewarmV1","Diagnostics/CacheVisionPassMapV1"]
             var catalogFolders=Set(candidates.map{home.appendingPathComponent($0+"/shaders/shareable").path})
-            if let extracted=extractedCatalog{catalogFolders.insert(extracted.path)}
             // Previous diagnostic sessions also contain portable records. The SDK validates
             // title, record hashes and versions; no native pipeline binaries are imported.
             if let entries=fm.enumerator(at:home.appendingPathComponent("Performance"),includingPropertiesForKeys:nil,options:[.skipsHiddenFiles]) {
@@ -389,7 +393,8 @@ final class Launcher: NSObject, NSApplicationDelegate {
             env["GRFS_WINDOW_TITLE"]="Ghost Recon Future Soldier Recomp 2.1 — Native Metal"
             env.removeValue(forKey:"GRFS_METAL_PROFILE")
             env.removeValue(forKey: "GRFS_METAL_BLACK_PROBE")
-            env["GRFS_WINDOW_TITLE"]="Ghost Recon Future Soldier Recomp 4.1.1"
+            let releaseVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Development"
+            env["GRFS_WINDOW_TITLE"] = "Ghost Recon Future Soldier Recomp \(releaseVersion)"
             for key in ["GRFS_METAL_FSI_PROBE", "GRFS_METAL_FSI_REPLAY", "GRFS_METAL_FSI_LIVE",
                         "GRFS_METAL_NATIVE_BIAS_PROBE"] {
                 env.removeValue(forKey: key)
@@ -436,11 +441,12 @@ final class Launcher: NSObject, NSApplicationDelegate {
                     else { NSApp.setActivationPolicy(.regular); self.window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps:true) }
                 }
             }
-            status.stringValue = "Starting game and loading known shaders…"
-            try p.run(); child = p; button.isEnabled = false; dlcButton.isEnabled = false
+            status.stringValue = shouldPrepareShaders ? "Preparing cached Metal shaders…" : "Starting game…"
+            try p.run(); child = p; button.isEnabled = false
+            refreshDLCChecklist()
             window.orderOut(nil); NSApp.setActivationPolicy(.accessory)
             shaderPreparation.process=p
-            if !captureOnly { shaderPreparation.showPreparation(preparationLogs) }
+            if shouldPrepareShaders { shaderPreparation.showPreparation(preparationLogs) }
         } catch { shaderPreparation.stop();alert(error) }
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {

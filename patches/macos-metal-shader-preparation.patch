@@ -8,7 +8,59 @@
    } else {
      SetMslShaderSourceCacheDirectory(shader_storage_title_root / "msl_source");
    }
-@@ -4808,7 +4809,7 @@
+@@ -1782,6 +1783,14 @@
+ void MetalCommandProcessor::IssueSwap(uint32_t frontbuffer_ptr,
+                                       uint32_t frontbuffer_width,
+                                       uint32_t frontbuffer_height) {
++  static const bool trace_enabled = std::getenv("GRFS_ALERT_TRACE") != nullptr;
++  static uint64_t swap_sequence = 0;
++  const uint64_t trace_swap = trace_enabled ? ++swap_sequence : 0;
++  const bool sample_swap = trace_swap && trace_swap % 16 == 0;
++  if (sample_swap) {
++    XELOGI("[GRFS ALERT] swap={} begin {}x{} render_pending={}", trace_swap,
++           frontbuffer_width, frontbuffer_height, current_command_buffer_ != nullptr);
++  }
+   profile::Swap(frontbuffer_width,frontbuffer_height);
+   ProcessCompletedSubmissions();
+   saw_swap_ = true;
+@@ -1799,6 +1808,17 @@
+     }
+     ScheduleSpirvArgumentBufferRelease(current_command_buffer_);
+     profile::Submit(current_command_buffer_);
++    if (sample_swap) {
++      current_command_buffer_->addScheduledHandler(
++          [trace_swap](MTL::CommandBuffer*) {
++            XELOGI("[GRFS ALERT] swap={} render_scheduled", trace_swap);
++          });
++      current_command_buffer_->addCompletedHandler(
++          [trace_swap](MTL::CommandBuffer* command) {
++            XELOGI("[GRFS ALERT] swap={} render_completed status={}", trace_swap,
++                   static_cast<unsigned>(command->status()));
++          });
++    }
+     current_command_buffer_->commit(); forensic::Submitted();
+     current_command_buffer_->release();
+     current_command_buffer_ = nullptr;
+@@ -1924,7 +1944,7 @@
+       presenter->RefreshGuestOutput(
+           output_width, output_height, aspect.first, aspect.second,
+           [source_texture, metal_presenter, source_width, source_height,
+-           force_swap_rb_copy, use_pwl_gamma_ramp_copy](
++           force_swap_rb_copy, use_pwl_gamma_ramp_copy, trace_swap](
+               ui::Presenter::GuestOutputRefreshContext& context) -> bool {
+             auto& metal_context =
+                 static_cast<ui::metal::MetalGuestOutputRefreshContext&>(
+@@ -1937,6 +1957,9 @@
+                 use_pwl_gamma_ramp_copy, &submission_id);
+             if (copy_success && submission_id) {
+               metal_context.SetSubmissionId(submission_id);
++              if (trace_swap && (trace_swap % 16 == 0 || submission_id % 16 == 0)) {
++                XELOGI("[GRFS ALERT] swap={} copy_submit={}", trace_swap, submission_id);
++              }
+             }
+             return copy_success;
+           });
+@@ -4808,7 +4831,7 @@
    constexpr size_t kUniformsBuffersInFlightMax = 24;
  #else
    constexpr size_t kUniformsBuffersInFlightInitial = 4;
@@ -17,7 +69,7 @@
  #endif
  
    if (!spirv_uniforms_pool_initialized_) {
-@@ -5038,7 +5039,7 @@
+@@ -5038,7 +5061,7 @@
  #if XE_PLATFORM_IOS
    constexpr size_t kUniformsBuffersInFlightMax = 24;
  #else
@@ -138,3 +190,211 @@
  
  }  // namespace metal
  }  // namespace gpu
+--- a/src/rex/ui/metal/metal_presenter.h
++++ b/src/rex/ui/metal/metal_presenter.h
+@@ -123,7 +123,11 @@
+ 
+   CAMetalLayer* metal_layer_ = nullptr;
+   id command_queue_ = nullptr;  // id<MTLCommandQueue>
+-  id shared_event_ = nullptr;   // id<MTLSharedEvent>
++  id shared_event_ = nullptr;   // id<MTLSharedEvent>, guest copy completion.
++  id presentation_queue_ = nullptr; // id<MTLCommandQueue>, host presentation only.
++  id presentation_event_ = nullptr; // id<MTLSharedEvent>, guest texture reads.
++  uint64_t presentation_serial_ = 0;
++  std::array<uint64_t, kGuestOutputMailboxSize> mailbox_read_serials_{};
+ 
+   // Compute pipeline state used to convert/copy from swap formats to the
+   // RGBA8 guest output texture.
+--- a/src/rex/ui/metal/metal_presenter.mm
++++ b/src/rex/ui/metal/metal_presenter.mm
+@@ -9,6 +9,7 @@
+ 
+ #include "rex/ui/metal/metal_presenter.h"
+ 
++#include <chrono>
+ #include <cstdlib>
+ #include <cstring>
+ #include <dlfcn.h>
+@@ -92,7 +93,21 @@
+     return false;
+   }
+ 
+-  XELOGI("Metal presenter initialized with shared command queue");
++  if (!std::getenv("GRFS_TEST_SHARED_PRESENT_QUEUE")) {
++    presentation_queue_ = [mtl_device newCommandQueue];
++    presentation_event_ = [mtl_device newSharedEvent];
++    if (!presentation_queue_ || !presentation_event_) {
++      [presentation_queue_ release];
++      [presentation_event_ release];
++      presentation_queue_ = nil;
++      presentation_event_ = nil;
++      XELOGW("Metal: could not create separate presentation queue and event");
++    } else {
++      [(id<MTLCommandQueue>)presentation_queue_ setLabel:@"GRFS Presentation"];
++    }
++  }
++  XELOGI("[GRFS ALERT] presentation_queue={}",
++         presentation_queue_ ? "separate" : "shared");
+   return true;
+ }
+ 
+@@ -100,6 +115,15 @@
+   uint64_t last_submission = guest_output_submission_counter_.load(std::memory_order_acquire);
+   if (shared_event_ && last_submission) {
+     [(id<MTLSharedEvent>)shared_event_ waitUntilSignaledValue:last_submission timeoutMS:UINT64_MAX];
++  }
++  if (presentation_queue_) {
++    id<MTLCommandBuffer> drain = [(id<MTLCommandQueue>)presentation_queue_ commandBuffer];
++    [drain commit];
++    [drain waitUntilCompleted];
++    [presentation_queue_ release];
++    [presentation_event_ release];
++    presentation_queue_ = nil;
++    presentation_event_ = nil;
+   }
+   if (command_queue_) {
+     command_queue_ = nullptr;
+@@ -376,7 +400,14 @@
+     }
+   }
+ 
++  static const bool trace_enabled = std::getenv("GRFS_ALERT_TRACE") != nullptr;
++  const auto drawable_start = trace_enabled ? std::chrono::steady_clock::now()
++                                            : std::chrono::steady_clock::time_point{};
+   id<CAMetalDrawable> drawable = [metal_layer_ nextDrawable];
++  const double drawable_ms = trace_enabled
++      ? std::chrono::duration<double, std::milli>(
++            std::chrono::steady_clock::now() - drawable_start).count()
++      : 0.0;
+   if (!drawable) {
+     XELOGW("Metal PaintAndPresentImpl failed to get drawable");
+     return PaintResult::kNotPresented;
+@@ -387,7 +418,12 @@
+     return PaintResult::kNotPresented;
+   }
+ 
+-  id<MTLCommandBuffer> command_buffer = [command_queue_ commandBuffer];
++  id<MTLCommandQueue> paint_queue = presentation_queue_
++      ? (id<MTLCommandQueue>)presentation_queue_ : command_queue_;
++  id<MTLCommandBuffer> command_buffer = [paint_queue commandBuffer];
++  if (!command_buffer) {
++    return PaintResult::kNotPresented;
++  }
+   if (REXCVAR_GET(metal_presenter_debug_markers) && command_buffer) {
+     command_buffer.label = @"XeniaPresenter";
+   }
+@@ -398,6 +434,7 @@
+   GuestOutputPaintConfig guest_output_paint_config;
+   id<MTLTexture> guest_output_texture = nil;
+   uint64_t guest_frame_id = 0;
++  uint64_t trace_copy = 0;
+   // The mailbox contract requires consumer ownership through queue submission.
+   // Otherwise another consumer can release this image back to the producer
+   // before this command buffer has been committed on the shared queue.
+@@ -406,16 +443,20 @@
+   {
+     if (guest_output_mailbox_index != UINT32_MAX) {
+       uint64_t await_submission = guest_output_submissions_[guest_output_mailbox_index];
++      trace_copy = await_submission;
+       // The presenter uses one serialized Metal queue. Once a wait for
+       // submission N has been encoded in this queue, later presenter command
+       // buffers don't need to re-check/re-encode waits for <= N.
+-      if (await_submission > guest_output_waited_submission_ && shared_event_) {
++      if (shared_event_ && (presentation_queue_ ||
++                            await_submission > guest_output_waited_submission_)) {
+         id<MTLSharedEvent> shared_event = (id<MTLSharedEvent>)shared_event_;
+         uint64_t completed_submission = [shared_event signaledValue];
+         if (await_submission > completed_submission) {
+           [command_buffer encodeWaitForEvent:shared_event value:await_submission];
+         }
+-        guest_output_waited_submission_ = await_submission;
++        if (!presentation_queue_) {
++          guest_output_waited_submission_ = await_submission;
++        }
+       }
+       guest_output_texture = guest_output_textures_[guest_output_mailbox_index];
+       guest_frame_id = guest_output_frame_ids_[guest_output_mailbox_index];
+@@ -731,6 +772,42 @@
+     }];
+   }
+ 
++  if (trace_enabled) {
++    static uint64_t host_sequence = 0;
++    static uint64_t last_trace_copy = 0;
++    const uint64_t host_id = ++host_sequence;
++    const bool new_copy = trace_copy && trace_copy != last_trace_copy;
++    last_trace_copy = trace_copy;
++    if (host_id % 60 == 0 || (new_copy && trace_copy % 16 == 0)) {
++      XELOGI("[GRFS ALERT] present={} guest={} copy={} submit drawable_ms={:.2f} limit={}",
++             host_id, guest_frame_id, trace_copy, drawable_ms,
++             rex::cvar::GetFlagByName("grfs_present_limit"));
++      [command_buffer addCompletedHandler:^(id<MTLCommandBuffer> done) {
++        XELOGI("[GRFS ALERT] present={} copy={} gpu_completed status={} gpu_ms={:.2f}",
++               host_id, trace_copy, static_cast<unsigned>(done.status),
++               (done.GPUEndTime - done.GPUStartTime) * 1000.0);
++      }];
++      [drawable addPresentedHandler:^(id<MTLDrawable> shown) {
++        XELOGI("[GRFS ALERT] present={} copy={} presented_time={:.6f}",
++               host_id, trace_copy, shown.presentedTime);
++      }];
++    }
++  }
++
++  if (presentation_event_ && guest_output_texture &&
++      guest_output_mailbox_index < kGuestOutputMailboxSize) {
++    // Publish the read serial before returning the CPU mailbox slot. The GPU
++    // may still be using that texture when the producer reclaims the slot.
++    const uint64_t serial = ++presentation_serial_;
++    id<MTLSharedEvent> event = (id<MTLSharedEvent>)presentation_event_;
++    [command_buffer encodeSignalEvent:event value:serial];
++    [command_buffer addCompletedHandler:^(id<MTLCommandBuffer> done) {
++      if (done.status == MTLCommandBufferStatusError && event.signaledValue < serial) {
++        event.signaledValue = serial;
++      }
++    }];
++    mailbox_read_serials_[guest_output_mailbox_index] = serial;
++  }
+   [command_buffer presentDrawable:drawable];
+   [command_buffer commit];
+   if (used_fxaa) fxaa_last_frame_ = guest_frame_id;
+@@ -885,6 +962,21 @@
+     }
+ 
+     guest_output_textures_[mailbox_index] = guest_output_texture;
++  }
++
++  // A slot is writable on the CPU once the consumer acquires a different
++  // slot. On a separate queue, its last GPU read can outlive that handoff.
++  if (presentation_event_) {
++    id<MTLSharedEvent> event = (id<MTLSharedEvent>)presentation_event_;
++    const uint64_t serial = mailbox_read_serials_[mailbox_index];
++    if (serial > event.signaledValue) {
++      id<MTLCommandBuffer> wait = [command_queue_ commandBuffer];
++      if (!wait) {
++        return false;
++      }
++      [wait encodeWaitForEvent:event value:serial];
++      [wait commit];
++    }
+   }
+ 
+   MetalGuestOutputRefreshContext context(is_8bpc_out_ref, guest_output_texture);
+@@ -1477,6 +1569,18 @@
+       guest_output_submission_counter_.fetch_add(1, std::memory_order_relaxed) + 1;
+   if (submission_out) {
+     *submission_out = submission_id;
++  }
++
++  static const bool trace_enabled = std::getenv("GRFS_ALERT_TRACE") != nullptr;
++  if (trace_enabled && submission_id % 16 == 0) {
++    [copy_command_buffer addScheduledHandler:^(id<MTLCommandBuffer>) {
++      XELOGI("[GRFS ALERT] copy={} scheduled", submission_id);
++    }];
++    [copy_command_buffer addCompletedHandler:^(id<MTLCommandBuffer> done) {
++      XELOGI("[GRFS ALERT] copy={} completed status={} gpu_ms={:.2f}",
++             submission_id, static_cast<unsigned>(done.status),
++             (done.GPUEndTime - done.GPUStartTime) * 1000.0);
++    }];
+   }
+ 
+   // Cast dest_texture to proper Metal texture type

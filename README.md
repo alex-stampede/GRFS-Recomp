@@ -9,6 +9,14 @@
 <p align="center"><strong>Ghost Recon Future Soldier for Xbox 360, recompiled for Apple Silicon with a native Metal renderer.</strong><br>Bring your own ISO. Play Campaign, Gunsmith and Guerrilla. Host or join online PvP and co-op rooms. Keep your installed game and saves when updating.</p>
 <p align="center"><a href="https://github.com/alex-stampede/GRFS-Recomp/releases/latest"><strong>Download for Mac</strong></a> · <a href="#install-dlc">Install DLC</a> · <a href="#getting-started">Getting started</a> · <a href="#online-multiplayer">Online multiplayer</a> · <a href="CONTRIBUTING.md">Contribute</a> · <a href="#known-issues">Known issues</a> · <a href="#support-the-project">Support</a></p>
 
+## Native Metal — 4.1.2
+
+[Download 4.1.2](https://github.com/alex-stampede/GRFS-Recomp/releases/tag/v4.1.2) or install the signed update from the launcher. Choose **Play Game** to launch directly, or **Prepare Shaders and Play** to prepare the Metal shader variants already cached on this Mac. Both options reuse the existing TU3 cache. New shader variants and pipeline states can still compile during gameplay.
+
+Metal uses a dedicated presentation queue while rendering and copying game frames on the original queue. The queues synchronize access to each frame texture. SDL presentation defaults to **120 FPS**, and the Metal uniforms pool grows to **20 buffers** under load.
+
+In the campaign test on a **MacBook Air M3 with 8 GB of unified memory**, the separate-queue build presented near 60 FPS and did not reproduce the sustained drop seen with the shared queue. In the first eight minutes, the game averaged **27.4 new frames per second**, compared with **25.9** in the shared-queue session. The optional preparation step compiled **2,798 cached variants in 2 min 32 s** on that Mac. The comparison used existing caches and gameplay runs with varying scene timing.
+
 ## Native Metal — 4.1.1
 
 [Version 4.1.1](https://github.com/alex-stampede/GRFS-Recomp/releases/tag/v4.1.1) adds online PvP, Campaign co-op and Guerrilla co-op through System Link and a shared relay. Each mode has a **Servers** list for public rooms and an invite-code option for private rooms. The room panel closes when the game loads a match.
@@ -90,7 +98,7 @@ The download includes TU3. DLC packages and the original Xbox 360 ISO are suppli
 
 ## Online multiplayer
 
-Everyone needs **4.1.1**, an installed compatible game, and an internet connection for public or invite-only rooms. Open the game with **Play Game**. The room controls are inside the game.
+Everyone needs **4.1.1 or later**, an installed compatible game, and an internet connection for public or invite-only rooms. Open the game with **Play Game**. The room controls are inside the game.
 
 1. **Pick the same mode.** Open **Multiplayer** for PvP, **Campaign** for co-op missions, or **Guerrilla** for co-op waves. For Campaign, select a saved game or create a campaign to enter the Campaign menu.
 2. **Select System Link.** Under **Connection**, choose **System Link** on every Mac. This exposes **Local Games** and the game's native lobby.
@@ -161,7 +169,7 @@ Mouse-look is **off by default** in this build: use the arrow keys for the camer
 | Display | Native output, 120 FPS SDL presentation cap by default, and fullscreen/windowed support |
 | HUD | Apple's Metal HUD, enabled/disabled from F5 |
 | Updates | Signed manifest, SHA-256 verification and app replacement; persistent game/save folders retained |
-| Shaders | Known Metal variants prepared during launch. New variants and pipelines compile as needed. |
+| Shaders | Optional preparation of cached Metal variants. New variants and pipelines compile as needed. |
 
 ## Known issues
 
@@ -202,7 +210,7 @@ Persistent data lives in `~/Library/Application Support/GRFS Recompiled/`:
 | `Diagnostics/Metal-2.1-…/` | Isolated native Metal session cache directories |
 | `Updates/`, `Backups/` | Staged updates and previous app backup |
 
-Updating does not intentionally erase these folders. Older caches are retained. The launcher prepares known Metal shader variants from the local TU3 cache. Newly encountered shader variants and pipeline states can still compile during gameplay.
+Updating does not intentionally erase these folders. Older caches are retained. The launcher can optionally prepare known Metal shader variants from the local TU3 cache before gameplay. Newly encountered shader variants and pipeline states can still compile during gameplay.
 
 ## Contributors wanted
 

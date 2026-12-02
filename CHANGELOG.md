@@ -8,6 +8,13 @@
 
 # Changelog
 
+## 4.1.2
+
+- Added direct launch through **Play Game** and optional **Prepare Shaders and Play**.
+- Moved Metal presentation to a dedicated queue with synchronization for shared frame textures.
+- Tested the separate queue in campaign on MacBook Air M3 with 8 GB of unified memory.
+
+
 ## 4.1.1
 
 - Added online System Link PvP, Campaign co-op and Guerrilla co-op, public room lists and private invitation codes.

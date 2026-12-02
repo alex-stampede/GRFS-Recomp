@@ -61,6 +61,10 @@ extension Launcher {
         button.target=self;button.action=#selector(selectISO);button.isBordered=false
         dlcButton.target=self;dlcButton.action=#selector(selectDLC);dlcButton.isBordered=false
         dlcButton.isEnabled=false
+        prepareShadersButton.target=self
+        prepareShadersButton.action=#selector(prepareShadersAndPlay)
+        prepareShadersButton.isBordered=false
+        prepareShadersButton.isEnabled=false
         dlcChecklist.orientation = .horizontal
         dlcChecklist.spacing = 20
         dlcChecklist.isHidden = true
@@ -68,7 +72,7 @@ extension Launcher {
             label.font = .systemFont(ofSize: 13, weight: .medium)
             dlcChecklist.addArrangedSubview(label)
         }
-        for view in [brand,platform,section,status,percent,bar,detail,button,dlcButton,dlcChecklist] {
+        for view in [brand,platform,section,status,percent,bar,detail,button,prepareShadersButton,dlcButton,dlcChecklist] {
             view.translatesAutoresizingMaskIntoConstraints=false;background.addSubview(view)
         }
         NSLayoutConstraint.activate([
@@ -79,9 +83,10 @@ extension Launcher {
             bar.leadingAnchor.constraint(equalTo:section.leadingAnchor),bar.trailingAnchor.constraint(equalTo:background.trailingAnchor,constant:-48),bar.bottomAnchor.constraint(equalTo:background.bottomAnchor,constant:-107),bar.heightAnchor.constraint(equalToConstant:6),
             dlcChecklist.leadingAnchor.constraint(equalTo:bar.leadingAnchor),dlcChecklist.bottomAnchor.constraint(equalTo:bar.topAnchor,constant:-13),
             percent.trailingAnchor.constraint(equalTo:bar.trailingAnchor),percent.bottomAnchor.constraint(equalTo:bar.topAnchor,constant:-12),
-            detail.leadingAnchor.constraint(equalTo:section.leadingAnchor),detail.bottomAnchor.constraint(equalTo:background.bottomAnchor,constant:-61),
-            button.trailingAnchor.constraint(equalTo:bar.trailingAnchor),button.centerYAnchor.constraint(equalTo:detail.centerYAnchor),button.widthAnchor.constraint(equalToConstant:190),button.heightAnchor.constraint(equalToConstant:40),
-            dlcButton.trailingAnchor.constraint(equalTo:button.leadingAnchor,constant:-12),dlcButton.centerYAnchor.constraint(equalTo:button.centerYAnchor),dlcButton.widthAnchor.constraint(equalToConstant:140),dlcButton.heightAnchor.constraint(equalTo:button.heightAnchor)
+            detail.leadingAnchor.constraint(equalTo:section.leadingAnchor),detail.bottomAnchor.constraint(equalTo:background.bottomAnchor,constant:-23),
+            button.trailingAnchor.constraint(equalTo:bar.trailingAnchor),button.bottomAnchor.constraint(equalTo:background.bottomAnchor,constant:-50),button.widthAnchor.constraint(equalToConstant:170),button.heightAnchor.constraint(equalToConstant:40),
+            prepareShadersButton.trailingAnchor.constraint(equalTo:button.leadingAnchor,constant:-12),prepareShadersButton.centerYAnchor.constraint(equalTo:button.centerYAnchor),prepareShadersButton.widthAnchor.constraint(equalToConstant:224),prepareShadersButton.heightAnchor.constraint(equalTo:button.heightAnchor),
+            dlcButton.trailingAnchor.constraint(equalTo:prepareShadersButton.leadingAnchor,constant:-12),dlcButton.centerYAnchor.constraint(equalTo:button.centerYAnchor),dlcButton.widthAnchor.constraint(equalToConstant:140),dlcButton.heightAnchor.constraint(equalTo:button.heightAnchor)
         ])
         window.makeKeyAndOrderFront(nil);NSApp.activate(ignoringOtherApps:true)
     }
