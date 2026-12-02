@@ -9,19 +9,13 @@
 <p align="center"><strong>Ghost Recon Future Soldier for Xbox 360, recompiled for Apple Silicon with a native Metal renderer.</strong><br>Bring your own ISO. Play Campaign, Gunsmith and Guerrilla. Host or join online PvP and co-op rooms. Keep your installed game and saves when updating.</p>
 <p align="center"><a href="https://github.com/alex-stampede/GRFS-Recomp/releases/latest"><strong>Download for Mac</strong></a> · <a href="#install-dlc">Install DLC</a> · <a href="#getting-started">Getting started</a> · <a href="#online-multiplayer">Online multiplayer</a> · <a href="CONTRIBUTING.md">Contribute</a> · <a href="#known-issues">Known issues</a> · <a href="#support-the-project">Support</a></p>
 
-## Metal Shader Preparation preview
-
-[Download the 4.1.1 Metal Shader Preparation preview](https://github.com/alex-stampede/GRFS-Recomp/releases/tag/v4.1.1-metal-preparation) as a separate app. It starts with an SDL presentation limit of **120 FPS** and keeps the **16-buffer** Metal pool. The limit controls host presentation cadence. F4 can switch back to unlimited presentation.
-
-Before opening the game, the launcher shows progress while Metal prepares the shader variants already cached on that Mac. New shader variants and pipeline states can still compile during gameplay.
-
-Campaign validation on a **MacBook Air M3 with 8 GB of unified memory** prepared **2,723 of 2,723 cached Metal variants** in **3 minutes 25 seconds**. With output at 3420 × 2148, MetalFX Spatial on, and FXAA off, the first eight minutes averaged **28.5 new game frames per second**. The comparable second pass on 4.1.1 at 120 averaged **24.8**. Intervals with a frame gap over 100 ms fell from **12 to 5**, although the preview still recorded an isolated **1.95-second** gap. Host presentation stayed close to 60 FPS during the tested menu and campaign session.
-
 ## Native Metal — 4.1.1
 
 [Version 4.1.1](https://github.com/alex-stampede/GRFS-Recomp/releases/tag/v4.1.1) adds online PvP, Campaign co-op and Guerrilla co-op through System Link and a shared relay. Each mode has a **Servers** list for public rooms and an invite-code option for private rooms. The room panel closes when the game loads a match.
 
-The Metal uniform-buffer pool can grow to **16 buffers**, with 64 pages per buffer. In a warmed-cache M4 Pro test at 3420 × 2148, the pool went from 31 to 2 command-buffer rotations per second and accumulated 87 ms of waits per second compared with 121 ms before. Both runs held 30 new game frames per second in the tested scene.
+The launcher prepares the Metal shader variants already cached on this Mac and shows progress before gameplay. SDL presentation defaults to **120 FPS**, with **Unlimited** available in F4. The Metal uniform-buffer pool grows to **20 buffers** under load, with 64 pages per buffer.
+
+Campaign tests on a **MacBook Air M3 with 8 GB of unified memory** used 3420 × 2148 output, MetalFX Spatial on, and FXAA off. Both runs prepared **2,758 cached shader variants** in about **3 minutes 28 seconds**. Over the first eight minutes, the run with 20 buffers averaged **26.8 new game frames per second** and logged **109 reporting intervals** with a frame gap over 50 ms. The 16-buffer run averaged **26.6** and logged **129** such intervals. Host presentation remained close to 60 FPS in both runs. Different scene timing can affect those counts.
 
 **MetalFX Spatial upscaling** is available under **Extras → Options → F5**. FXAA smooths edges before MetalFX scales the image. Using both can make fine details and text look soft or blurry. For a sharper image, leave MetalFX Spatial on and turn FXAA off.
 
@@ -164,10 +158,10 @@ Mouse-look is **off by default** in this build: use the arrow keys for the camer
 | Guerrilla | Solo and online co-op tested |
 | Online multiplayer | System Link PvP, Campaign co-op and Guerrilla co-op with a shared relay |
 | Controls | Keyboard/mouse playtested; controller behavior needs more hardware testing |
-| Display | Native output; unlimited host presentation; fullscreen/windowed support |
+| Display | Native output, 120 FPS SDL presentation cap by default, and fullscreen/windowed support |
 | HUD | Apple's Metal HUD, enabled/disabled from F5 |
 | Updates | Signed manifest, SHA-256 verification and app replacement; persistent game/save folders retained |
-| Shaders | Compiled as needed; first-use pauses can still occur |
+| Shaders | Known Metal variants prepared during launch. New variants and pipelines compile as needed. |
 
 ## Known issues
 
@@ -204,11 +198,11 @@ Persistent data lives in `~/Library/Application Support/GRFS Recompiled/`:
 | `Game/` | Extracted game files |
 | `UserData/` | Profile, save data and preferences |
 | `Logs/` | Preparation/session logs |
-| `CacheTU3/` | TU3 shader cache used by the standard app and the Metal Shader Preparation preview |
+| `CacheTU3/` | TU3 Metal shader cache reused across launches |
 | `Diagnostics/Metal-2.1-…/` | Isolated native Metal session cache directories |
 | `Updates/`, `Backups/` | Staged updates and previous app backup |
 
-Updating does not intentionally erase these folders. Older caches are retained. Current Metal startup avoids the problematic stored-pipeline preload and uses isolated session caches; **a complete, portable, precompiled pipeline pack is not available**. The preparation panel does not imply that every possible shader or pipeline has been compiled. New work can still compile during gameplay.
+Updating does not intentionally erase these folders. Older caches are retained. The launcher prepares known Metal shader variants from the local TU3 cache. Newly encountered shader variants and pipeline states can still compile during gameplay.
 
 ## Contributors wanted
 

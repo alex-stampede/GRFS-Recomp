@@ -324,11 +324,12 @@ final class Launcher: NSObject, NSApplicationDelegate {
             let p = Process(); p.executableURL = runtime.appendingPathComponent("grfs"); p.currentDirectoryURL = runtime
             // Match the M3-tested path: on-demand pipelines, bounded draw extents.
             // Keep synchronous gameplay compilation and persistent shader storage.
-            p.arguments = ["--game_data_root="+updatedGame.path,"--update_data_root="+titleUpdate.assets.path,"--user_data_root="+user.path,"--cache_root="+activeCache.path,"--log_file="+preparationLogs.appendingPathComponent("game.log").path,"--gpu_plugin=metal","--grfs_present_limit=0","--mnk_mode",fullscreenArgument(config: user.appendingPathComponent("grfs.toml")),"--readback_resolve=fast","--readback_memexport=true","--allow_game_relative_writes=false","--gpu_allow_invalid_fetch_constants=true","--async_shader_compilation=false","--execute_unclipped_draw_vs_on_cpu=true","--log_level=info"]
+            p.arguments = ["--game_data_root="+updatedGame.path,"--update_data_root="+titleUpdate.assets.path,"--user_data_root="+user.path,"--cache_root="+activeCache.path,"--log_file="+preparationLogs.appendingPathComponent("game.log").path,"--gpu_plugin=metal","--grfs_present_limit=120","--grfs_frame_metrics=true","--mnk_mode",fullscreenArgument(config: user.appendingPathComponent("grfs.toml")),"--readback_resolve=fast","--readback_memexport=true","--allow_game_relative_writes=false","--gpu_allow_invalid_fetch_constants=true","--async_shader_compilation=false","--execute_unclipped_draw_vs_on_cpu=true","--log_level=info"]
             let restart = RestartRequest(directory: logs)
             var env = ProcessInfo.processInfo.environment
             env.merge(restart.environment) { _, new in new }
             env["GRFS_SAFE_PREWARM"]="0"
+            env["GRFS_PREPARE_CACHED_MSL"] = captureOnly ? "0" : "1"
             let candidates=["CacheCombinedFlowV1","CacheTextureExponentV1","CachePersistent","CachePersistentTest","Cache","Diagnostics/CachePrewarmV1","Diagnostics/CacheVisionPassMapV1"]
             var catalogFolders=Set(candidates.map{home.appendingPathComponent($0+"/shaders/shareable").path})
             if let extracted=extractedCatalog{catalogFolders.insert(extracted.path)}
@@ -439,6 +440,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
             try p.run(); child = p; button.isEnabled = false; dlcButton.isEnabled = false
             window.orderOut(nil); NSApp.setActivationPolicy(.accessory)
             shaderPreparation.process=p
+            if !captureOnly { shaderPreparation.showPreparation(preparationLogs) }
         } catch { shaderPreparation.stop();alert(error) }
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
