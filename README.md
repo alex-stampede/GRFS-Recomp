@@ -9,6 +9,14 @@
 <p align="center"><strong>Ghost Recon Future Soldier for Xbox 360, recompiled for Apple Silicon with a native Metal renderer.</strong><br>Bring your own ISO. Play Campaign, Gunsmith and Guerrilla. Host or join online PvP and co-op rooms. Keep your installed game and saves when updating.</p>
 <p align="center"><a href="https://github.com/alex-stampede/GRFS-Recomp/releases/latest"><strong>Download for Mac</strong></a> · <a href="#install-dlc">Install DLC</a> · <a href="#getting-started">Getting started</a> · <a href="#online-multiplayer">Online multiplayer</a> · <a href="CONTRIBUTING.md">Contribute</a> · <a href="#known-issues">Known issues</a> · <a href="#support-the-project">Support</a></p>
 
+## Metal Shader Preparation preview
+
+[Download the 4.1.1 Metal Shader Preparation preview](https://github.com/alex-stampede/GRFS-Recomp/releases/tag/v4.1.1-metal-preparation) as a separate app. It starts with an SDL presentation limit of **120 FPS** and keeps the **16-buffer** Metal pool. The limit controls host presentation cadence. F4 can switch back to unlimited presentation.
+
+Before opening the game, the launcher shows progress while Metal prepares the shader variants already cached on that Mac. New shader variants and pipeline states can still compile during gameplay.
+
+Campaign validation on a **MacBook Air M3 with 8 GB of unified memory** prepared **2,723 of 2,723 cached Metal variants** in **3 minutes 25 seconds**. With output at 3420 × 2148, MetalFX Spatial on, and FXAA off, the first eight minutes averaged **28.5 new game frames per second**. The comparable second pass on 4.1.1 at 120 averaged **24.8**. Intervals with a frame gap over 100 ms fell from **12 to 5**, although the preview still recorded an isolated **1.95-second** gap. Host presentation stayed close to 60 FPS during the tested menu and campaign session.
+
 ## Native Metal — 4.1.1
 
 [Version 4.1.1](https://github.com/alex-stampede/GRFS-Recomp/releases/tag/v4.1.1) adds online PvP, Campaign co-op and Guerrilla co-op through System Link and a shared relay. Each mode has a **Servers** list for public rooms and an invite-code option for private rooms. The room panel closes when the game loads a match.
@@ -196,6 +204,7 @@ Persistent data lives in `~/Library/Application Support/GRFS Recompiled/`:
 | `Game/` | Extracted game files |
 | `UserData/` | Profile, save data and preferences |
 | `Logs/` | Preparation/session logs |
+| `CacheTU3/` | TU3 shader cache used by the standard app and the Metal Shader Preparation preview |
 | `Diagnostics/Metal-2.1-…/` | Isolated native Metal session cache directories |
 | `Updates/`, `Backups/` | Staged updates and previous app backup |
 
