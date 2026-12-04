@@ -90,7 +90,7 @@ class GrfsApp : public rex::ReXApp {
       if (grfs::options::native_open.load())
         grfs::options::panel_open = !grfs::options::panel_open.load();
     });
-    rex::ui::RegisterBind("bind_grfs_coop_controls", "F7", "Show or hide co-op room controls", [] {
+    rex::ui::RegisterBind("bind_grfs_coop_controls", "F8", "Show or hide co-op room controls", [] {
       const auto mode = grfs::online::current_mode.load();
       if (mode == grfs::online::Mode::Campaign || mode == grfs::online::Mode::Guerrilla)
         grfs::online::toggle_controls.store(true);
@@ -103,6 +103,9 @@ class GrfsApp : public rex::ReXApp {
   }
 
   void OnPostSetup() override {
+    // Existing configurations may still contain the old default.
+    if (rex::cvar::GetFlagByName("bind_grfs_coop_controls") == "F7")
+      rex::cvar::ResetToDefault("bind_grfs_coop_controls");
     if (auto* input = static_cast<rex::input::InputSystem*>(runtime()->input_system())) {
       input->SetActiveCallback([this] {
         const auto& io = pc_drawer_->GetIO();

@@ -9,6 +9,16 @@
 <p align="center"><strong>Ghost Recon Future Soldier for Xbox 360, recompiled for Apple Silicon with a native Metal renderer.</strong><br>Bring your own ISO. Play Campaign, Gunsmith and Guerrilla. Host or join online PvP and co-op rooms. Keep your installed game and saves when updating.</p>
 <p align="center"><a href="https://github.com/alex-stampede/GRFS-Recomp/releases/latest"><strong>Download for Mac</strong></a> · <a href="#install-dlc">Install DLC</a> · <a href="#getting-started">Getting started</a> · <a href="#online-multiplayer">Online multiplayer</a> · <a href="CONTRIBUTING.md">Contribute</a> · <a href="#known-issues">Known issues</a> · <a href="#support-the-project">Support</a></p>
 
+## Native Metal — 4.1.3
+
+[Download 4.1.3](https://github.com/alex-stampede/GRFS-Recomp/releases/tag/v4.1.3) or install the signed update from the launcher.
+
+- **PC Settings [F5]** is now in the lower-right corner of Options, leaving the upper-right clear for the Metal HUD. The save actions stay visible as settings scroll.
+- **Online Rooms** and the public **Servers** browser use redesigned controls.
+- **F7** opens Achievements. **F8** hides or restores the room controls in the Campaign and Guerrilla lobbies.
+
+[PC Settings screenshot](https://github.com/alex-stampede/GRFS-Recomp/releases/download/v4.1.3/GRFS-Options.png) · [Online Rooms screenshot](https://github.com/alex-stampede/GRFS-Recomp/releases/download/v4.1.3/GRFS-Online-Rooms.png)
+
 ## Native Metal — 4.1.2
 
 [Download 4.1.2](https://github.com/alex-stampede/GRFS-Recomp/releases/tag/v4.1.2) or install the signed update from the launcher. Choose **Play Game** to launch directly, or **Prepare Shaders and Play** to prepare the Metal shader variants already cached on this Mac. Both options reuse the existing TU3 cache. New shader variants and pipeline states can still compile during gameplay.
@@ -108,7 +118,7 @@ Everyone needs **4.1.1 or later**, an installed compatible game, and an internet
 
 For an **invite-only room**, the host uses **Create Private Room** and shares the resulting code. Guests choose **Join with Code** and then select the match in **Local Games**. Creating a private room on the preview relay requires a creation key from its operator. Guests only need the invitation code. Public hosting is available from the same menu.
 
-For play on the **same local network**, set **LAN settings** on each Mac to the other Mac's local IPv4 address and use **System Link**. The in-game overlay's **Disconnect** button leaves the relay room. In Campaign and Guerrilla, **F7** can reopen room controls while still in the native lobby.
+For play on the **same local network**, set **LAN settings** on each Mac to the other Mac's local IPv4 address and use **System Link**. The in-game overlay's **Disconnect** button leaves the relay room. In Campaign and Guerrilla, **F8** can reopen room controls while still in the native lobby in 4.1.3 and later.
 
 Internet rooms depend on the availability of the experimental relay. Public rooms disappear when the host disconnects. For an independently hosted relay, see the [relay source and setup](online/README.md).
 

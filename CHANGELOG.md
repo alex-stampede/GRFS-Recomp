@@ -8,6 +8,12 @@
 
 # Changelog
 
+## 4.1.3
+
+- Redesigned the F5 and online room controls, including the public server browser.
+- Moved PC Settings below the Metal HUD and kept the save actions visible in smaller windows.
+- Reserved F7 for Achievements and moved the co-op room toggle to F8.
+
 ## 4.1.2
 
 - Added direct launch through **Play Game** and optional **Prepare Shaders and Play**.
