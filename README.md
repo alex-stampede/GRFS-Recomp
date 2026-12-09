@@ -16,6 +16,7 @@
 The launcher uses a single `Game` directory for new and existing TU3 installs. It compares the old folders before combining them and reports conflicting files. The selected profile, DLC, saves and game settings are separate from the game folder.
 
 The updater discards completed downloads and cleans recognized old staging folders. **Move Diagnostics to Trash…** clears diagnostic captures and test caches from the selected profile.
+On one **MacBook Air M3 with 8 GB of unified memory**, the reported size of `~/Library/Application Support/GRFS Recompiled` dropped from **29.78 GB to 12.61 GB** after updating to 4.1.5, a reduction of **17.17 GB** in the reported folder size. The amount of physical space reclaimed can vary with the installation and APFS block sharing.
 
 ## Native Metal — 4.1.4
 
