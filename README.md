@@ -9,6 +9,14 @@
 <p align="center"><strong>Ghost Recon Future Soldier for Xbox 360, recompiled for Apple Silicon with a native Metal renderer.</strong><br>Bring your own ISO. Play Campaign, Gunsmith and Guerrilla. Host or join online PvP and co-op rooms. Keep your installed game and saves when updating.</p>
 <p align="center"><a href="https://github.com/alex-stampede/GRFS-Recomp/releases/latest"><strong>Download for Mac</strong></a> · <a href="#install-dlc">Install DLC</a> · <a href="#getting-started">Getting started</a> · <a href="#online-multiplayer">Online multiplayer</a> · <a href="CONTRIBUTING.md">Contribute</a> · <a href="#known-issues">Known issues</a> · <a href="#support-the-project">Support</a></p>
 
+## Native Metal — 4.1.4
+
+[Download 4.1.4](https://github.com/alex-stampede/GRFS-Recomp/releases/tag/v4.1.4) or install the signed update from the launcher.
+
+The launcher uses APFS copy-on-write clones to prepare Title Update 3. For an existing installation, it verifies matching files and shares their blocks while preserving the current `Game-TU3` content. The original `Game`, saves, DLC, settings and shader cache stay in place. On volumes without cloning, new installations use normal copies and existing installations keep their current TU3 folder.
+
+Keep the game closed while the launcher optimizes storage. Use **Open Existing Installation…** from the app menu for a custom profile location. Finder can still show the full logical size of both folders. Physical space savings depend on how much data was already shared.
+
 ## Native Metal — 4.1.3
 
 [Download 4.1.3](https://github.com/alex-stampede/GRFS-Recomp/releases/tag/v4.1.3) or install the signed update from the launcher.

@@ -8,6 +8,13 @@
 
 # Changelog
 
+## 4.1.4
+
+- Use APFS clones for new TU3 preparations, with a normal-copy fallback.
+- Optimize existing TU3 installations by cloning verified matches and preserving modified and additional content.
+- Resume a verified migration after interruption and reuse the prepared installation on subsequent launches.
+- Recognize custom installation folders and offer a choice when multiple profiles are detected.
+
 ## 4.1.3
 
 - Redesigned the F5 and online room controls, including the public server browser.
