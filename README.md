@@ -11,6 +11,8 @@
 
 ## Native Metal — 4.1.5
 
+[Download 4.1.5](https://github.com/alex-stampede/GRFS-Recomp/releases/tag/v4.1.5) or install the signed update from the launcher.
+
 The launcher uses a single `Game` directory for new and existing TU3 installs. It compares the old folders before combining them and reports conflicting files. The selected profile, DLC, saves and game settings are separate from the game folder.
 
 The updater discards completed downloads and cleans recognized old staging folders. **Move Diagnostics to Trash…** clears diagnostic captures and test caches from the selected profile.
