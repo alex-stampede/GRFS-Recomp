@@ -8,6 +8,12 @@
 
 # Changelog
 
+## 4.1.5
+
+- Use a single `Game` directory for Title Update 3. Check both older trees before combining them and finish cleanup safely after an interrupted migration.
+- Keep the launcher ready message focused on the game.
+- Reclaim old updater staging space, remove downloaded files after an update, and let users move diagnostic captures to Trash.
+
 ## 4.1.4
 
 - Use APFS clones for new TU3 preparations, with a normal-copy fallback.

@@ -36,9 +36,15 @@ for file in grfs libgrfs_AICLASS_X360_F.dylib; do
   cp "$candidate/Contents/MacOS/$file" "$runtime/$file"
 done
 
-swiftc "$launcher"/{main,Launcher,ExperimentalGraphics,Updater,LauncherTheme,LegacyBackups,RestartRequest,ShaderPreparation,TitleUpdate,InstallationStorage,DLCInstallation}.swift \
+swiftc "$launcher"/{main,Launcher,ExperimentalGraphics,Updater,UpdateStorage,LauncherTheme,LegacyBackups,RestartRequest,ShaderPreparation,TitleUpdate,InstallationStorage,DLCInstallation}.swift \
   -framework AppKit -framework CryptoKit -module-cache-path /private/tmp/grfs-swift-cache \
   -o "$app/Contents/MacOS/GRFSLauncher"
+
+helper_sources=$(mktemp -d /private/tmp/grfs-update-helper.XXXXXX)
+cp "$launcher/UpdateHelper.swift" "$helper_sources/main.swift"
+swiftc "$helper_sources/main.swift" "$launcher/UpdateStorage.swift" -framework AppKit \
+  -module-cache-path /private/tmp/grfs-swift-cache -o "$resources/ApplyUpdate"
+rm -rf "$helper_sources"
 
 clang++ -std=c++23 -O2 -I"$sdk/include" -I"$sdk/thirdparty/fmt/include" \
   -I"$sdk/thirdparty/spdlog/include" -I"$sdk/thirdparty/simde" \

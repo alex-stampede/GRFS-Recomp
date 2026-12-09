@@ -23,7 +23,7 @@ For the complete game-free host suite, run `python3 scripts/check_contributor.py
 
 The host suite builds the current launcher with AppKit and CryptoKit before invoking `test_iso.py`. For packaging the current launcher, use the [TU3 build notes](../tu3/README.md).
 
-Compile `UpdateHelper.swift` with AppKit to `/private/tmp/grfs-update-helper`, then run `python3 launcher/test_updates.py`.
+Run `python3 scripts/check_contributor.py` to build the updater helper and exercise the launcher and updater tests.
 
 Tests cover extraction, malformed images, signature validation, tampering, incorrect keys, allowed download origin, build comparisons, app replacement, previous-version backup, and preservation of external save data. The published Release's lookup, manifest verification, download checksum, app identity/build, and code signature have also been exercised through the updater against GitHub.
 
@@ -72,18 +72,25 @@ The launcher locates an existing profile through its `installation.json`. Use
 **Open Existing Installation…** from the app menu to register a profile in a
 custom folder. Choose the desired profile if the launcher discovers several.
 
-The launcher keeps `Game` and `Game-TU3` at the same locations. A new TU3
-installation clones base files where the volume supports copy-on-write. The
-launcher uses standard copies for files that cannot be cloned.
+The launcher uses one `Game` directory. Fresh installations place the XEXP
+patch files next to the original XEX files. The runtime applies the patches
+when loading the game.
 
-For an existing TU3 profile, the first preparation on a clone-capable volume
-can take a little longer while the launcher compares file contents. It preserves
-the current TU3 tree and shares blocks only for matching files. Keep the game
-closed during preparation. A verified replacement activates in one operation,
-and preparation can resume after an interruption. On a volume without
-cloning the existing tree stays in use.
+For a prior two-directory installation, the launcher checks the common files
+and keeps content unique to either tree. When the old `Game-TU3` already has
+everything needed, the launcher activates it with a directory swap. If both
+trees have unique files, it first builds and verifies a combined tree.
+Conflicts are reported before activation. A journal lets the next launch
+finish cleanup after an interruption without deleting the active game.
 
-The Finder can report the full logical size for both folders even when APFS
-shares their blocks. To measure the change, compare filesystem free blocks on
-an isolated APFS volume. The storage regression fixture in `test_storage.swift`
-accepts a dedicated volume's mount point for the physical-space check.
+### Launcher scratch space
+
+The downloader removes the ZIP after verifying the extracted app. Once the
+replacement succeeds, the helper removes that transaction's staging directory.
+On startup the launcher also removes recognized stages at least one day old
+whose build is at or below the installed build.
+
+Use **Move Diagnostics to Trash…** from the app menu to clear recorded captures
+and diagnostic caches for the selected profile. Normal play does not create a
+shader preparation progress file. A preparation progress file goes in its
+session log directory and is removed when the game exits.

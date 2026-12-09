@@ -30,7 +30,7 @@ def main():
 
         launcher = ROOT / "launcher"
         sources = [launcher / name for name in (
-            "main.swift", "Launcher.swift", "Updater.swift", "LauncherTheme.swift",
+            "main.swift", "Launcher.swift", "Updater.swift", "UpdateStorage.swift", "LauncherTheme.swift",
             "LegacyBackups.swift", "RestartRequest.swift", "ShaderPreparation.swift",
             "ExperimentalGraphics.swift", "TitleUpdate.swift", "InstallationStorage.swift", "DLCInstallation.swift")]
         run("swiftc", *sources, "-framework", "AppKit", "-framework", "CryptoKit",
@@ -40,7 +40,9 @@ def main():
             "-framework", "AppKit", "-framework", "CryptoKit",
             "-module-cache-path", cache, "-o", temp / "storage-check")
         run(temp / "storage-check")
-        run("swiftc", launcher / "UpdateHelper.swift", "-framework", "AppKit",
+        helper_main = temp / "main.swift"
+        helper_main.write_text((launcher / "UpdateHelper.swift").read_text())
+        run("swiftc", helper_main, launcher / "UpdateStorage.swift", "-framework", "AppKit",
             "-module-cache-path", cache, "-o", env["GRFS_TEST_UPDATE_HELPER"])
         run(sys.executable, launcher / "test_updates.py")
         restart = temp / "main.swift"

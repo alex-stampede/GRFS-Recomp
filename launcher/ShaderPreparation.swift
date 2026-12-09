@@ -10,7 +10,14 @@ final class ShaderPreparation {
     var preparationIPC:URL?
     var process:Process?
     var inventorySummary:String?
-    func stop(){progressTimer?.invalidate();progressTimer=nil;progressWindow?.orderOut(nil);process=nil}
+    func stop() {
+        progressTimer?.invalidate()
+        progressTimer = nil
+        progressWindow?.orderOut(nil)
+        process = nil
+        if let ipc = preparationIPC { try? fm.removeItem(at: ipc) }
+        preparationIPC = nil
+    }
     func showPreparation(_ folder:URL){
         let win=NSPanel(contentRect:NSRect(x:0,y:0,width:560,height:190),styleMask:[.titled,.nonactivatingPanel],backing:.buffered,defer:false)
         win.backgroundColor=NSColor(calibratedRed:0.025,green:0.05,blue:0.065,alpha:1);win.titlebarAppearsTransparent=true

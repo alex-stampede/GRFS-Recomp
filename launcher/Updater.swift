@@ -54,8 +54,9 @@ enum Updates {
         let result = output.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit()
         guard p.terminationStatus == 0 else { throw Failure(String(data:result,encoding:.utf8) ?? "Could not prepare the update.") }
     }
-    static func stage(_ m: UpdateManifest, progress: @escaping (Double,String)->Void) async throws -> URL {
-        let root = fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/GRFS Recompiled/Updates/"+UUID().uuidString)
+    static func stage(_ m: UpdateManifest, in directory: URL = UpdateStorage.directory,
+                      progress: @escaping (Double,String)->Void) async throws -> URL {
+        let root = directory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try fm.createDirectory(at:root,withIntermediateDirectories:true)
         do {
             progress(0,"Downloading version \(m.version)…")
@@ -79,6 +80,7 @@ enum Updates {
             if fm.fileExists(atPath:metalPlugin.path) {
                 try run("/usr/bin/codesign",["--verify","--strict",metalPlugin.path])
             }
+            try? fm.removeItem(at: zip)
             progress(100,"Update verified. Preparing to restart…")
             return app
         } catch { try? fm.removeItem(at:root); throw error }
@@ -88,6 +90,19 @@ extension Launcher {
     func checkUpdates(then continuation: @escaping ()->Void) {
         busy = true; button.isEnabled = false; status.stringValue = "Checking for updates…"
         Task {
+            if let bundleID = Bundle.main.bundleIdentifier,
+               let value = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
+               let build = Int(value) {
+                let installed = Bundle.main.bundleURL
+                await Task.detached(priority: .utility) {
+                    do {
+                        try UpdateStorage.cleanLegacy(in: UpdateStorage.directory, installed: installed,
+                            bundleID: bundleID, build: build, olderThan: Date().addingTimeInterval(-86400))
+                    } catch {
+                        NSLog("Update staging cleanup deferred: %@", error.localizedDescription)
+                    }
+                }.value
+            }
             let candidate = try? await Updates.latest()
             await MainActor.run {
                 guard let m = candidate, Updates.newer(m.build,than:Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? "0") else {
