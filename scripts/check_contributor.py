@@ -32,10 +32,14 @@ def main():
         sources = [launcher / name for name in (
             "main.swift", "Launcher.swift", "Updater.swift", "LauncherTheme.swift",
             "LegacyBackups.swift", "RestartRequest.swift", "ShaderPreparation.swift",
-            "ExperimentalGraphics.swift", "TitleUpdate.swift", "DLCInstallation.swift")]
+            "ExperimentalGraphics.swift", "TitleUpdate.swift", "InstallationStorage.swift", "DLCInstallation.swift")]
         run("swiftc", *sources, "-framework", "AppKit", "-framework", "CryptoKit",
             "-module-cache-path", cache, "-o", env["GRFS_TEST_LAUNCHER_BINARY"])
         run(sys.executable, launcher / "test_iso.py")
+        run("swiftc", launcher / "test_storage.swift", *sources[1:],
+            "-framework", "AppKit", "-framework", "CryptoKit",
+            "-module-cache-path", cache, "-o", temp / "storage-check")
+        run(temp / "storage-check")
         run("swiftc", launcher / "UpdateHelper.swift", "-framework", "AppKit",
             "-module-cache-path", cache, "-o", env["GRFS_TEST_UPDATE_HELPER"])
         run(sys.executable, launcher / "test_updates.py")

@@ -65,3 +65,25 @@ Apply macos-texture-exp-adjust.patch and macos-pipeline-preload-bypass.patch in 
 ### v0.10.0.11 packaging
 
 Apply macos-three-shader-flow.patch and macos-independent-clear-pair.patch after the retained v10 patches; copy patches/ClearPairGuard.h alongside render_target_cache.cpp. The explicit dynamic-rendering helper adds a method but no class fields. Rebuild both command_processor.cpp and render_target_cache.cpp. Package the tested GPU library with GRFS_GPU_FILE. Launcher enables GRFS_FORWARD_FLOW=1 and GRFS_CLEAR_PAIR=1 with separate CacheCombinedFlowV1. Original fallback, saves and installer remain. See docs/validation-combined-flow-20261028.md.
+
+### TU3 storage
+
+The launcher locates an existing profile through its `installation.json`. Use
+**Open Existing Installation…** from the app menu to register a profile in a
+custom folder. Choose the desired profile if the launcher discovers several.
+
+The launcher keeps `Game` and `Game-TU3` at the same locations. A new TU3
+installation clones base files where the volume supports copy-on-write. The
+launcher uses standard copies for files that cannot be cloned.
+
+For an existing TU3 profile, the first preparation on a clone-capable volume
+can take a little longer while the launcher compares file contents. It preserves
+the current TU3 tree and shares blocks only for matching files. Keep the game
+closed during preparation. A verified replacement activates in one operation,
+and preparation can resume after an interruption. On a volume without
+cloning the existing tree stays in use.
+
+The Finder can report the full logical size for both folders even when APFS
+shares their blocks. To measure the change, compare filesystem free blocks on
+an isolated APFS volume. The storage regression fixture in `test_storage.swift`
+accepts a dedicated volume's mount point for the physical-space check.

@@ -36,7 +36,7 @@ for file in grfs libgrfs_AICLASS_X360_F.dylib; do
   cp "$candidate/Contents/MacOS/$file" "$runtime/$file"
 done
 
-swiftc "$launcher"/{main,Launcher,ExperimentalGraphics,Updater,LauncherTheme,LegacyBackups,RestartRequest,ShaderPreparation,TitleUpdate,DLCInstallation}.swift \
+swiftc "$launcher"/{main,Launcher,ExperimentalGraphics,Updater,LauncherTheme,LegacyBackups,RestartRequest,ShaderPreparation,TitleUpdate,InstallationStorage,DLCInstallation}.swift \
   -framework AppKit -framework CryptoKit -module-cache-path /private/tmp/grfs-swift-cache \
   -o "$app/Contents/MacOS/GRFSLauncher"
 

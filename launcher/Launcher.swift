@@ -104,7 +104,19 @@ final class ISO {
 }
 
 final class Launcher: NSObject, NSApplicationDelegate {
-    let home: URL
+    static let defaultHome = fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/GRFS Recompiled")
+    private static let installationVersion = "GRFS-55530833-2DF41A75"
+    private static let recentHomesKey = "GRFSInstallationFolders"
+    private struct Installation: Decodable {
+        let schema: Int
+        let version: String
+    }
+
+    private(set) var home: URL
+    private let discoverInstallations: Bool
+    private var needsPreparation = false
+    private var needsInstallationChoice = false
+    private var gameLock: InstallationLock?
     var game: URL { home.appendingPathComponent("Game") }
     var state: URL { home.appendingPathComponent("installation.json") }
     var profile: URL { home.appendingPathComponent("UserData") }
@@ -125,8 +137,9 @@ final class Launcher: NSObject, NSApplicationDelegate {
     var child: Process?
     var experimentalGraphics: ExperimentalGraphicsWindow?
 
-    init(home: URL = fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/GRFS Recompiled")) {
-        self.home = home
+    init(home: URL = Launcher.defaultHome) {
+        self.home = home.standardizedFileURL.resolvingSymlinksInPath()
+        discoverInstallations = self.home == Self.defaultHome.standardizedFileURL.resolvingSymlinksInPath()
         super.init()
     }
 
@@ -147,30 +160,131 @@ final class Launcher: NSObject, NSApplicationDelegate {
             experimentalGraphics?.show(); return
         }
         if CommandLine.arguments.contains("--preview-launcher") || Bundle.main.object(forInfoDictionaryKey:"GRFSPreview") as? Bool == true { return }
-        checkUpdates { self.continueStartup() }
+        let select = NSMenuItem(title: "Open Existing Installation…", action: #selector(selectInstallation), keyEquivalent: "")
+        select.target = self
+        NSApp.mainMenu?.items.first?.submenu?.insertItem(select, at: 0)
+        checkUpdates { self.chooseStartupInstallation() }
     }
+    private func readInstallation(at folder: URL) throws -> Installation {
+        let file = folder.appendingPathComponent("installation.json")
+        let info = try JSONDecoder().decode(Installation.self, from: Data(contentsOf: file))
+        guard info.schema == 1, info.version == Self.installationVersion else {
+            throw Failure("Incompatible installation (\(info.version), schema \(info.schema)): \(file.path)")
+        }
+        return info
+    }
+
+    private func chooseStartupInstallation() {
+        guard discoverInstallations else { continueStartup(); return }
+        let nearby = (try? fm.contentsOfDirectory(at: Self.defaultHome.deletingLastPathComponent(),
+                                                    includingPropertiesForKeys: nil)) ?? []
+        let registered = (UserDefaults.standard.stringArray(forKey: Self.recentHomesKey) ?? [])
+            .map { URL(fileURLWithPath: $0, isDirectory: true) }
+        var paths = Set<String>()
+        let candidates = ([home] + registered + nearby.filter {
+            $0.lastPathComponent.hasPrefix("GRFS Recompiled") &&
+                fm.fileExists(atPath: $0.appendingPathComponent("Game-TU3").path)
+        }).map { $0.standardizedFileURL.resolvingSymlinksInPath() }.filter {
+            fm.fileExists(atPath: $0.appendingPathComponent("installation.json").path) &&
+                paths.insert($0.path).inserted
+        }
+        if candidates.count <= 1 {
+            if let existing = candidates.first { home = existing }
+            continueStartup()
+            return
+        }
+
+        needsInstallationChoice = true
+        button.title = "Choose Installation…"
+        let picker = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 520, height: 26))
+        picker.addItems(withTitles: candidates.map { $0.path })
+        picker.setAccessibilityLabel("GRFS installation folder")
+        let prompt = NSAlert()
+        prompt.messageText = "Choose a GRFS installation"
+        prompt.informativeText = "The launcher will prepare the selected game and its profile."
+        prompt.accessoryView = picker
+        prompt.addButton(withTitle: "Open")
+        prompt.addButton(withTitle: "Choose Folder…")
+        prompt.addButton(withTitle: "Cancel")
+        switch prompt.runModal() {
+        case .alertFirstButtonReturn:
+            home = candidates[picker.indexOfSelectedItem]
+            continueStartup()
+        case .alertSecondButtonReturn: selectInstallation()
+        default:
+            status.stringValue = "Choose the installation you want to prepare."
+        }
+    }
+
+    @objc private func selectInstallation() {
+        guard !busy, child == nil, !extractingShaderCatalog else { return }
+        let picker = NSOpenPanel()
+        picker.canChooseDirectories = true
+        picker.canChooseFiles = false
+        picker.title = "Open Existing GRFS Installation"
+        picker.message = "Choose the folder containing installation.json and Game."
+        guard picker.runModal() == .OK, let folder = picker.url?.standardizedFileURL.resolvingSymlinksInPath() else { return }
+        do {
+            _ = try readInstallation(at: folder)
+            let prior = UserDefaults.standard.stringArray(forKey: Self.recentHomesKey) ?? []
+            if !prior.contains(folder.path) { UserDefaults.standard.set(prior + [folder.path], forKey: Self.recentHomesKey) }
+            home = folder
+            updatedGame = nil
+            refreshDLCChecklist()
+            continueStartup()
+        } catch { alert(error) }
+    }
+
     func continueStartup() {
+        needsInstallationChoice = false
         status.stringValue = "Choose your ISO to install the game on this Mac."
-        if fm.fileExists(atPath: state.path) {
-            busy = true; button.isEnabled = false
-            status.stringValue = "Verifying installation…"
-            DispatchQueue.global().async {
-                do {
-                    try self.validateInstalled()
-                    let ready = try self.titleUpdate.prepare(base: self.game, under: self.home)
-                    DispatchQueue.main.async { self.showReady(ready) }
+        guard fm.fileExists(atPath: state.path) else { return }
+        needsPreparation = true
+        busy = true
+        button.isEnabled = false
+        dlcButton.isEnabled = false
+        prepareShadersButton.isEnabled = false
+        status.stringValue = "Verifying installation…"
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                let lock = try InstallationLock(home: self.home)
+                defer { withExtendedLifetime(lock) {} }
+                _ = try self.readInstallation(at: self.home)
+                try self.validateInstalled()
+                let active = self.home.appendingPathComponent("Game-TU3")
+                if fm.fileExists(atPath: active.path) { try self.validateExecutables(at: active) }
+
+                let (ready, result) = try self.titleUpdate.prepare(base: self.game, under: self.home, progress: {
+                    self.update(0, "Optimizing Title Update 3 storage…")
+                })
+                DispatchQueue.main.async { self.showReady(ready, storage: result) }
+            } catch {
+                DispatchQueue.main.async {
+                    self.busy = false
+                    self.button.isEnabled = true
+                    self.status.stringValue = "Preparation was deferred. Your installation was kept."
+                    self.button.title = "Retry Preparation"
+                    self.alert(error)
                 }
-                catch { DispatchQueue.main.async { self.busy = false; self.button.isEnabled = true; self.status.stringValue = "The installation needs repair. Your saves are preserved."; self.button.title = "Reinstall from ISO…"; self.alert(error) } }
             }
         }
     }
-    func showReady(_ directory: URL) {
+    func showReady(_ directory: URL, storage: InstallationStorage.Result? = nil) {
         updatedGame = directory
+        needsPreparation = false
         busy = false
         button.title = "Play Game"
         button.isEnabled = true
         refreshDLCChecklist()
-        update(100, "Ready to play Ghost Recon Future Soldier v1.5.0.0 p0x0")
+        let summary: String
+        switch storage {
+        case .optimized: summary = " TU3 storage optimized."
+        case .current: summary = " TU3 storage is up to date."
+        case .unsupported: summary = " This volume cannot share TU3 storage."
+        case .deferred: summary = " Storage optimization was deferred."
+        default: summary = ""
+        }
+        update(100, "Ready to play Ghost Recon Future Soldier v1.5.0.0 p0x0" + summary)
     }
     func refreshDLCChecklist() {
         let installed = DLCPackage.installed(in: profile)
@@ -208,6 +322,9 @@ final class Launcher: NSObject, NSApplicationDelegate {
             profile: profile)
         DispatchQueue.global(qos: .userInitiated).async {
             do {
+                let lock = try InstallationLock(home: self.home)
+                defer { withExtendedLifetime(lock) {} }
+                try InstallationLock.requireGameClosed()
                 _ = try installer.install(from: folder, progress: self.update)
                 DispatchQueue.main.async {
                     self.showReady(updatedGame)
@@ -228,7 +345,6 @@ final class Launcher: NSObject, NSApplicationDelegate {
     }
     func validateInstalled(at directory: URL? = nil) throws {
         let location = directory ?? game
-        let children = try fm.contentsOfDirectory(at: location, includingPropertiesForKeys:nil)
         guard let enumeration = fm.enumerator(at:location,includingPropertiesForKeys:[.fileSizeKey,.isRegularFileKey]) else { throw Failure("Could not read the installation.") }
         var inventory: [String:UInt64] = [:]
         for case let file as URL in enumeration {
@@ -236,15 +352,29 @@ final class Launcher: NSObject, NSApplicationDelegate {
             if values.isRegularFile == true { inventory[String(file.path.dropFirst(location.path.count+1)).lowercased()] = UInt64(values.fileSize ?? 0) }
         }
         for (path,size) in required { guard inventory[path] == size else { throw Failure("Missing or incomplete file: \(path)") } }
-        for (name,value) in expected {
-            guard let file = children.first(where: { $0.lastPathComponent.lowercased() == name }),
-                  let size = try file.resourceValues(forKeys:[.fileSizeKey]).fileSize, UInt64(size) == value.size,
-                  digest(try Data(contentsOf:file)) == value.sha256 else { throw Failure("A compatible executable is missing: \(name).") }
+        try validateExecutables(at: location)
+    }
+
+    private func validateExecutables(at location: URL) throws {
+        let children = try fm.contentsOfDirectory(at: location, includingPropertiesForKeys: nil)
+        let conflicts = try expected.keys.sorted().filter { name in
+            let value = expected[name]!
+            let entries = children.filter { $0.lastPathComponent.lowercased() == name }
+            guard entries.count == 1,
+                  let size = try entries[0].resourceValues(forKeys: [.fileSizeKey]).fileSize,
+                  UInt64(size) == value.size else { return true }
+            return digest(try Data(contentsOf: entries[0])) != value.sha256
+        }
+        guard conflicts.isEmpty else {
+            throw Failure("Missing or incompatible executables in \(location.path): \(conflicts.joined(separator: ", ")).")
         }
     }
+
     @objc func selectISO() {
         guard !busy, child == nil else { return }
         if updatedGame != nil { startGame(); return }
+        if needsInstallationChoice { chooseStartupInstallation(); return }
+        if needsPreparation { continueStartup(); return }
         let panel = NSOpenPanel(); panel.canChooseDirectories = false; panel.allowsMultipleSelection = false
         panel.title = "Install Ghost Recon Future Soldier"; panel.prompt = "Choose ISO"; panel.message = "Select your compatible Xbox 360 disc image. Files are installed locally."
         panel.allowedContentTypes = [UTType(filenameExtension:"iso") ?? .data]
@@ -253,6 +383,9 @@ final class Launcher: NSObject, NSApplicationDelegate {
         DispatchQueue.global(qos:.userInitiated).async {
             let stage = self.home.appendingPathComponent("install-" + UUID().uuidString)
             do {
+                let lock = try InstallationLock(home: self.home)
+                defer { withExtendedLifetime(lock) {} }
+                try InstallationLock.requireGameClosed()
                 self.update(1,"Reading ISO structure…")
                 let iso = try ISO(url)
                 self.update(4,"Checking game version and executables…")
@@ -263,7 +396,8 @@ final class Launcher: NSObject, NSApplicationDelegate {
                 }
                 let bytes = iso.files.reduce(UInt64(0)) { $0 + $1.size }
                 let free = try self.home.resourceValues(forKeys:[.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage ?? 0
-                guard free > 0, UInt64(free) > bytes + 512*1024*1024 else { throw Failure("There is not enough free space to install the game.") }
+                let copies: UInt64 = try InstallationStorage.supportsClones(self.home) ? 1 : 2
+                guard free > 0, UInt64(free) > bytes * copies + 512*1024*1024 else { throw Failure("There is not enough free space to install the game.") }
                 var lastUpdate = Date.distantPast
                 try iso.extract(to:stage) { fraction,path in
                     if Date().timeIntervalSince(lastUpdate) > 0.1 || fraction == 1 {
@@ -281,8 +415,8 @@ final class Launcher: NSObject, NSApplicationDelegate {
                 } else { try fm.moveItem(at:stage,to:self.game) }
                 let info: [String:Any] = ["schema":1,"installedAt":ISO8601DateFormatter().string(from:Date()),"version":"GRFS-55530833-2DF41A75","files":iso.files.count]
                 try JSONSerialization.data(withJSONObject:info,options:.prettyPrinted).write(to:self.state,options:.atomic)
-                let ready = try self.titleUpdate.prepare(base: self.game, under: self.home)
-                DispatchQueue.main.async { self.showReady(ready) }
+                let (ready, result) = try self.titleUpdate.prepare(base: self.game, under: self.home)
+                DispatchQueue.main.async { self.showReady(ready, storage: result) }
             } catch {
                 try? fm.removeItem(at:stage)
                 DispatchQueue.main.async { self.busy = false; self.button.isEnabled = true; self.status.stringValue = "Installation was not completed."; self.alert(error) }
@@ -299,6 +433,8 @@ final class Launcher: NSObject, NSApplicationDelegate {
     }
     private func startPreparedGame(_ updatedGame: URL, prepareShaders: Bool) {
         do {
+            let lock = try InstallationLock(home: home)
+            try InstallationLock.requireGameClosed()
             let runtime = Bundle.main.resourceURL!.appendingPathComponent("Game.app/Contents/MacOS")
             let user = profile, cache = home.appendingPathComponent("CacheTU3"), logs = home.appendingPathComponent("Logs")
             let safetyMode=Bundle.main.object(forInfoDictionaryKey:"GRFSSafetyMode")as? String ?? ""
@@ -433,6 +569,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
                 DispatchQueue.main.async {
                     self.shaderPreparation.stop()
                     self.child = nil
+                    self.gameLock = nil
                     if shouldRestart { self.startGame(); return }
                     self.status.stringValue = process.terminationStatus == 0 ? "Game closed. Saves and shader storage preserved." : "The game exited with code \(process.terminationStatus). Check the Logs folder."
                     self.button.isEnabled = true
@@ -442,7 +579,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
                 }
             }
             status.stringValue = shouldPrepareShaders ? "Preparing cached Metal shaders…" : "Starting game…"
-            try p.run(); child = p; button.isEnabled = false
+            try p.run(); gameLock = lock; child = p; button.isEnabled = false
             refreshDLCChecklist()
             window.orderOut(nil); NSApp.setActivationPolicy(.accessory)
             shaderPreparation.process=p
