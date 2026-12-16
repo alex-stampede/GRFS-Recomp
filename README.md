@@ -9,6 +9,14 @@
 <p align="center"><strong>Ghost Recon Future Soldier for Xbox 360, recompiled for Apple Silicon with a native Metal renderer.</strong><br>Bring your own ISO. Play Campaign, Gunsmith and Guerrilla. Host or join online PvP and co-op rooms. Keep your installed game and saves when updating.</p>
 <p align="center"><a href="https://github.com/alex-stampede/GRFS-Recomp/releases/latest"><strong>Download for Mac</strong></a> · <a href="#install-dlc">Install DLC</a> · <a href="#getting-started">Getting started</a> · <a href="#online-multiplayer">Online multiplayer</a> · <a href="CONTRIBUTING.md">Contribute</a> · <a href="#known-issues">Known issues</a> · <a href="#support-the-project">Support</a></p>
 
+## Native Metal — 4.1.6
+
+[Download 4.1.6](https://github.com/alex-stampede/GRFS-Recomp/releases/tag/v4.1.6) or install the signed update from the launcher.
+
+Removes the default emulated VBlank wait and host presentation cap. This allows GRFS to generate more frames on supported hardware. The native Metal renderer, 20-buffer pool, graphics options, TU3, DLC support and online features are retained.
+
+Tested by the player on a MacBook Air M3 with 8 GB RAM, with smoother campaign gameplay and no observed animation acceleration. In an instrumented M4 Pro campaign segment, new frame IDs were presented at approximately 58 FPS on average at 5K output with MetalFX. Results vary by scene and display. Shader and pipeline compilation can still cause stutters. A constant 60 FPS minimum and simulation timing across every mode have not been validated. Uncapped rendering may increase power consumption.
+
 ## Native Metal — 4.1.5
 
 [Download 4.1.5](https://github.com/alex-stampede/GRFS-Recomp/releases/tag/v4.1.5) or install the signed update from the launcher.
@@ -193,7 +201,7 @@ Mouse-look is **off by default** in this build: use the arrow keys for the camer
 | Guerrilla | Solo and online co-op tested |
 | Online multiplayer | System Link PvP, Campaign co-op and Guerrilla co-op with a shared relay |
 | Controls | Keyboard/mouse playtested; controller behavior needs more hardware testing |
-| Display | Native output, 120 FPS SDL presentation cap by default, and fullscreen/windowed support |
+| Display | Native output, uncapped presentation by default, and fullscreen/windowed support |
 | HUD | Apple's Metal HUD, enabled/disabled from F5 |
 | Updates | Signed manifest, SHA-256 verification and app replacement; persistent game/save folders retained |
 | Shaders | Optional preparation of cached Metal variants. New variants and pipelines compile as needed. |
