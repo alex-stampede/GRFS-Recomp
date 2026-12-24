@@ -8,6 +8,40 @@
 
 # Changelog
 
+## 4.1.5
+
+- Use a single `Game` directory for Title Update 3. Check both older trees before combining them and finish cleanup safely after an interrupted migration.
+- Keep the launcher ready message focused on the game.
+- Reclaim old updater staging space, remove downloaded files after an update, and let users move diagnostic captures to Trash.
+
+## 4.1.4
+
+- Use APFS clones for new TU3 preparations, with a normal-copy fallback.
+- Optimize existing TU3 installations by cloning verified matches and preserving modified and additional content.
+- Resume a verified migration after interruption and reuse the prepared installation on subsequent launches.
+- Recognize custom installation folders and offer a choice when multiple profiles are detected.
+
+## 4.1.3
+
+- Redesigned the F5 and online room controls, including the public server browser.
+- Moved PC Settings below the Metal HUD and kept the save actions visible in smaller windows.
+- Reserved F7 for Achievements and moved the co-op room toggle to F8.
+
+## 4.1.2
+
+- Added direct launch through **Play Game** and optional **Prepare Shaders and Play**.
+- Moved Metal presentation to a dedicated queue with synchronization for shared frame textures.
+- Tested the separate queue in campaign on MacBook Air M3 with 8 GB of unified memory.
+
+
+## 4.1.1
+
+- Added online System Link PvP, Campaign co-op and Guerrilla co-op, public room lists and private invitation codes.
+- Closed the online room panel when a match begins loading.
+- Raised the native Metal uniform-buffer pool limit from 12 to 16.
+- Documented the multiplayer flow and the image softness that can result from combining FXAA with MetalFX Spatial.
+
+
 ## 0.10.0.11 — October 28, 2026
 
 - Simplify control flow in three exact pixel shader variants (C8B7, FBF5 and D204), retaining texture operations, precision and shader interfaces.

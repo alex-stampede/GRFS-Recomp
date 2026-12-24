@@ -6,20 +6,85 @@
   <img src="https://img.shields.io/badge/renderer-Native%20Metal-142d3a?style=flat-square&logo=apple&logoColor=white" alt="Native Metal">
   <img src="https://img.shields.io/badge/status-experimental-e6b766?style=flat-square" alt="Experimental">
 </p>
-<p align="center"><strong>Ghost Recon Future Soldier for Xbox 360, recompiled for Apple Silicon with a native Metal renderer.</strong><br>Bring your own ISO. Play Campaign, Gunsmith and Guerrilla. Keep your installed game and saves when updating.</p>
-<p align="center"><a href="https://github.com/alex-stampede/GRFS-Recomp/releases/latest"><strong>Download for Mac</strong></a> · <a href="#native-metal--312-tu3-preview">TU3 + DLC preview</a> · <a href="#getting-started">Getting started</a> · <a href="CONTRIBUTING.md">Contribute</a> · <a href="#known-issues">Known issues</a> · <a href="#support-the-project">Support</a></p>
+<p align="center"><strong>Ghost Recon Future Soldier for Xbox 360, recompiled for Apple Silicon with a native Metal renderer.</strong><br>Bring your own ISO. Play Campaign, Gunsmith and Guerrilla. Host or join online PvP and co-op rooms. Keep your installed game and saves when updating.</p>
+<p align="center"><a href="https://github.com/alex-stampede/GRFS-Recomp/releases/latest"><strong>Download for Mac</strong></a> · <a href="#install-dlc">Install DLC</a> · <a href="#getting-started">Getting started</a> · <a href="#online-multiplayer">Online multiplayer</a> · <a href="CONTRIBUTING.md">Contribute</a> · <a href="#known-issues">Known issues</a> · <a href="#support-the-project">Support</a></p>
 
-## Native Metal — 3.1.2 TU3 Preview
+## Native Metal — 4.1.6
 
-The [3.1.2 preview](https://github.com/alex-stampede/GRFS-Recomp/releases/tag/v3.1.2) applies Title Update 3 directly to the clean Xbox 360 release with Title ID `55530833` and Media ID `2DF41A75`. It uses the same Metal renderer as 3.1.1, with native output, uncapped host presentation, and the F5 display controls.
+[Download 4.1.6](https://github.com/alex-stampede/GRFS-Recomp/releases/tag/v4.1.6) or install the signed update from the launcher.
 
-1. Install a clean copy of the compatible Xbox 360 disc in 3.1.1 using the instructions below.
-2. Download the [preview ZIP](https://github.com/alex-stampede/GRFS-Recomp/releases/download/v3.1.2/GRFS-Recompiled-3.1.2-TU3-macOS-arm64.zip), extract it, and open **GRFS Recompiled TU3 Preview.app** on Apple Silicon with macOS 27.2 or later.
-3. Select your own TU3 ZIP or its verified `2DF41A75` update package. Then select your `55530833` folder containing the three `00000002` DLC packages. The game, title update, and DLC files are supplied locally.
+Removes the default emulated VBlank wait and host presentation cap. This allows GRFS to generate more frames on supported hardware. The native Metal renderer, 20-buffer pool, graphics options, TU3, DLC support and online features are retained.
 
-On first launch the preview creates a separate game installation, copies the existing saves, and creates its own shader cache under `~/Library/Application Support/GRFS Recompiled TU3 Preview/`. Progress made there belongs to the preview profile. 3.1.1 remains the stable download and automatic update channel.
+Tested by the player on a MacBook Air M3 with 8 GB RAM, with smoother campaign gameplay and no observed animation acceleration. In an instrumented M4 Pro campaign segment, new frame IDs were presented at approximately 58 FPS on average at 5K output with MetalFX. Results vary by scene and display. Shader and pipeline compilation can still cause stutters. A constant 60 FPS minimum and simulation timing across every mode have not been validated. Uncapped rendering may increase power consumption.
 
-All three DLC packages mounted on M4 Pro. Raven Strike's **Secure Dawn** mission started and saved to a separate campaign slot. The other DLC maps and audio still need full playtesting. A warm-cache campaign comparison measured about 30 new game swaps per second on both builds, with higher median GPU time in TU3 (23.87 ms versus 19.81 ms). The equipped weapon differed between runs. The preview still needs testing on the 8 GB M3 Air.
+## Native Metal — 4.1.5
+
+[Download 4.1.5](https://github.com/alex-stampede/GRFS-Recomp/releases/tag/v4.1.5) or install the signed update from the launcher.
+
+The launcher uses a single `Game` directory for new and existing TU3 installs. It compares the old folders before combining them and reports conflicting files. The selected profile, DLC, saves and game settings are separate from the game folder.
+
+The updater discards completed downloads and cleans recognized old staging folders. **Move Diagnostics to Trash…** clears diagnostic captures and test caches from the selected profile.
+On one **MacBook Air M3 with 8 GB of unified memory**, the reported size of `~/Library/Application Support/GRFS Recompiled` dropped from **29.78 GB to 12.61 GB** after updating to 4.1.5, a reduction of **17.17 GB** in the reported folder size. The amount of physical space reclaimed can vary with the installation and APFS block sharing.
+
+## Native Metal — 4.1.4
+
+[Download 4.1.4](https://github.com/alex-stampede/GRFS-Recomp/releases/tag/v4.1.4) or install the signed update from the launcher.
+
+The launcher uses APFS copy-on-write clones to prepare Title Update 3. For an existing installation, it verifies matching files and shares their blocks while preserving the current `Game-TU3` content. The original `Game`, saves, DLC, settings and shader cache stay in place. On volumes without cloning, new installations use normal copies and existing installations keep their current TU3 folder.
+
+Keep the game closed while the launcher optimizes storage. Use **Open Existing Installation…** from the app menu for a custom profile location. Finder can still show the full logical size of both folders. Physical space savings depend on how much data was already shared.
+
+## Native Metal — 4.1.3
+
+[Download 4.1.3](https://github.com/alex-stampede/GRFS-Recomp/releases/tag/v4.1.3) or install the signed update from the launcher.
+
+- **PC Settings [F5]** is now in the lower-right corner of Options, leaving the upper-right clear for the Metal HUD. The save actions stay visible as settings scroll.
+- **Online Rooms** and the public **Servers** browser use redesigned controls.
+- **F7** opens Achievements. **F8** hides or restores the room controls in the Campaign and Guerrilla lobbies.
+
+[PC Settings screenshot](https://github.com/alex-stampede/GRFS-Recomp/releases/download/v4.1.3/GRFS-Options.png) · [Online Rooms screenshot](https://github.com/alex-stampede/GRFS-Recomp/releases/download/v4.1.3/GRFS-Online-Rooms.png)
+
+## Native Metal — 4.1.2
+
+[Download 4.1.2](https://github.com/alex-stampede/GRFS-Recomp/releases/tag/v4.1.2) or install the signed update from the launcher. Choose **Play Game** to launch directly, or **Prepare Shaders and Play** to prepare the Metal shader variants already cached on this Mac. Both options reuse the existing TU3 cache. New shader variants and pipeline states can still compile during gameplay.
+
+Metal uses a dedicated presentation queue while rendering and copying game frames on the original queue. The queues synchronize access to each frame texture. SDL presentation defaults to **120 FPS**, and the Metal uniforms pool grows to **20 buffers** under load.
+
+In the campaign test on a **MacBook Air M3 with 8 GB of unified memory**, the separate-queue build presented near 60 FPS and did not reproduce the sustained drop seen with the shared queue. In the first eight minutes, the game averaged **27.4 new frames per second**, compared with **25.9** in the shared-queue session. The optional preparation step compiled **2,798 cached variants in 2 min 32 s** on that Mac. The comparison used existing caches and gameplay runs with varying scene timing.
+
+## Native Metal — 4.1.1
+
+[Version 4.1.1](https://github.com/alex-stampede/GRFS-Recomp/releases/tag/v4.1.1) adds online PvP, Campaign co-op and Guerrilla co-op through System Link and a shared relay. Each mode has a **Servers** list for public rooms and an invite-code option for private rooms. The room panel closes when the game loads a match.
+
+The launcher prepares the Metal shader variants already cached on this Mac and shows progress before gameplay. SDL presentation defaults to **120 FPS**, with **Unlimited** available in F4. The Metal uniform-buffer pool grows to **20 buffers** under load, with 64 pages per buffer.
+
+Campaign tests on a **MacBook Air M3 with 8 GB of unified memory** used 3420 × 2148 output, MetalFX Spatial on, and FXAA off. Both runs prepared **2,758 cached shader variants** in about **3 minutes 28 seconds**. Over the first eight minutes, the run with 20 buffers averaged **26.8 new game frames per second** and logged **109 reporting intervals** with a frame gap over 50 ms. The 16-buffer run averaged **26.6** and logged **129** such intervals. Host presentation remained close to 60 FPS in both runs. Different scene timing can affect those counts.
+
+**MetalFX Spatial upscaling** is available under **Extras → Options → F5**. FXAA smooths edges before MetalFX scales the image. Using both can make fine details and text look soft or blurry. For a sharper image, leave MetalFX Spatial on and turn FXAA off.
+
+## Native Metal — 3.1.6
+
+[Version 3.1.6](https://github.com/alex-stampede/GRFS-Recomp/releases/tag/v3.1.6) adds independent **MetalFX Spatial** and **FXAA** options under **Extras → Options → F5**. FXAA smooths edges at the game's source resolution before upscaling. Both filters reuse their results when Metal presents the same game frame again. They are off by default.
+
+F5 also offers a fullscreen output resolution limit and optional frame timing logs. Choose **Save and restart** to apply output size changes. With **Log frame metrics** enabled, the session's `game.log` reports new game frames, host presentations and the largest gap between game frames in each reporting interval. The existing signed updater, TU3 installation and DLC checklist carry forward.
+
+On M4 Pro at 1080p, the startup sequence produced about 30 new game frames per second while Metal presented about 60 times per second, with the filters both on and off. In-mission drops reported on M4 Air still need testing.
+
+## Native Metal — 3.1.5
+
+[Version 3.1.5](https://github.com/alex-stampede/GRFS-Recomp/releases/tag/v3.1.5) shows the game version and the three DLC installation statuses in the launcher. **Install DLC…** is available while any supported pack is missing.
+
+## Native Metal — 3.1.4
+
+[Version 3.1.4](https://github.com/alex-stampede/GRFS-Recomp/releases/tag/v3.1.4) restores **Extras → Options → F5** on TU3. The PC settings panel includes display mode, window size, Apple’s Metal HUD, and **Save and restart**. The launcher still installs DLC from your local folder with a progress bar.
+
+## Native Metal — 3.1.3
+
+[Version 3.1.3](https://github.com/alex-stampede/GRFS-Recomp/releases/tag/v3.1.3) adds **Title Update 3** to the standard launcher and signed update channel. It applies the bundled update directly to the compatible Xbox 360 release with Title ID `55530833` and Media ID `2DF41A75`. Existing installations keep their game and saves. The launcher prepares a local copy for TU3 and uses a separate TU3 shader cache.
+
+The same native Metal renderer, uncapped host presentation, and F5 display controls carry forward from 3.1.1. All three DLC packages mounted on M4 Pro. Raven Strike's **Secure Dawn** mission started and saved to a separate campaign slot in the TU3 preview. Remaining DLC maps, audio, and the 8 GB M3 Air still need broader coverage.
+
+The older [3.1.2 preview](https://github.com/alex-stampede/GRFS-Recomp/releases/tag/v3.1.2) used a separate profile. Its progress stays in that profile.
 
 ## Native Metal — 3.1.1
 
@@ -43,20 +108,44 @@ The current release uses the native Metal backend ported from XeniOS, static Pow
 
 1. Download [GRFS-Recompiled-macOS-arm64.zip](https://github.com/alex-stampede/GRFS-Recomp/releases/latest/download/GRFS-Recompiled-macOS-arm64.zip).
 2. Unzip and move **GRFS Recompiled.app** to **Applications**.
-3. Open it and select your compatible Xbox 360 ISO. Let extraction and verification finish.
-4. After installation, open the same app to play. Existing installations can update without reinstalling the ISO.
+3. Open it and select your compatible Xbox 360 ISO if this is a new installation. TU3 is prepared automatically. Existing installations can update without reinstalling the ISO.
+4. Select **Play Game** in the launcher.
 5. Open **Extras → Options → F5** (Fn+F5 on some keyboards) for PC settings. Use **Save settings** to retain changes, or **Save and restart** when required.
 
 | Requirement | Details |
 | :--- | :--- |
 | Mac | Apple Silicon / ARM64 |
-| macOS | 27.2 or later for 3.1.1 |
+| macOS | 27.2 or later |
 | Game | Own Xbox 360 ISO matching [the compatibility manifest](launcher/compatible-game.json) |
 | Development machine | Mac mini M4 Pro, 24 GB memory |
 | Additional testing | MacBook Air M3, 8 GB memory |
 | Storage | Extracted game plus temporary installation/update files and shader data |
 
-The owner reports substantially smoother play with native output and unlimited presentation. This is user feedback, **not a controlled cross-device 60 FPS benchmark**. Intel Macs, other disc revisions and online multiplayer are not validated.
+The owner reports substantially smoother play with native output and unlimited presentation. This is user feedback, **not a controlled cross-device 60 FPS benchmark**. Testing covers Apple Silicon Macs with the supported disc revision. The host presentation rate and the rate of new game frames are measured separately.
+
+## Install DLC
+
+1. When the launcher is ready, select **Install DLC…**.
+2. Choose your local `55530833` folder or its `00000002` subfolder. You can import one or more of the three supported Xbox 360 DLC packages.
+3. Wait for the progress bar to finish, then select **Play Game**. The checklist marks installed packs in the standard launcher profile, including packs installed in previous versions. The installer imports only missing or incomplete packs from the selected folder.
+
+The download includes TU3. DLC packages and the original Xbox 360 ISO are supplied locally by the player.
+
+## Online multiplayer
+
+Everyone needs **4.1.1 or later**, an installed compatible game, and an internet connection for public or invite-only rooms. Open the game with **Play Game**. The room controls are inside the game.
+
+1. **Pick the same mode.** Open **Multiplayer** for PvP, **Campaign** for co-op missions, or **Guerrilla** for co-op waves. For Campaign, select a saved game or create a campaign to enter the Campaign menu.
+2. **Select System Link.** Under **Connection**, choose **System Link** on every Mac. This exposes **Local Games** and the game's native lobby.
+3. **Create a public room.** The host selects **Create Public Room**, enters a name, then selects **Host Match** in Multiplayer or Guerrilla, or **Host Game** in Campaign.
+4. **Join from Servers.** Guests open **Servers** in the same mode, select the named room, and then select the host's match in **Local Games**. Use **Refresh** if the room was just created.
+5. **Start together.** Wait for everyone to appear in the game's lobby. Start the PvP match, Campaign mission or Guerrilla wave from there. Campaign and Guerrilla rooms support up to four players. Campaign progress is saved by the host.
+
+For an **invite-only room**, the host uses **Create Private Room** and shares the resulting code. Guests choose **Join with Code** and then select the match in **Local Games**. Creating a private room on the preview relay requires a creation key from its operator. Guests only need the invitation code. Public hosting is available from the same menu.
+
+For play on the **same local network**, set **LAN settings** on each Mac to the other Mac's local IPv4 address and use **System Link**. The in-game overlay's **Disconnect** button leaves the relay room. In Campaign and Guerrilla, **F8** can reopen room controls while still in the native lobby in 4.1.3 and later.
+
+Internet rooms depend on the availability of the experimental relay. Public rooms disappear when the host disconnects. For an independently hosted relay, see the [relay source and setup](online/README.md).
 
 ## PC settings and controls
 
@@ -109,17 +198,19 @@ Mouse-look is **off by default** in this build: use the arrow keys for the camer
 | Renderer | Native Metal in the current release; legacy Vulkan/MoltenVK in 0.10.x |
 | Campaign | Gameplay, continuation, and saving a new campaign tested |
 | Gunsmith / firing range | Accessible; intermittent material defects remain |
-| Guerrilla | Playable in tested sections |
+| Guerrilla | Solo and online co-op tested |
+| Online multiplayer | System Link PvP, Campaign co-op and Guerrilla co-op with a shared relay |
 | Controls | Keyboard/mouse playtested; controller behavior needs more hardware testing |
-| Display | Native output; unlimited host presentation; fullscreen/windowed support |
+| Display | Native output, uncapped presentation by default, and fullscreen/windowed support |
 | HUD | Apple's Metal HUD, enabled/disabled from F5 |
 | Updates | Signed manifest, SHA-256 verification and app replacement; persistent game/save folders retained |
-| Shaders | Compiled as needed; first-use pauses can still occur |
+| Shaders | Optional preparation of cached Metal variants. New variants and pipelines compile as needed. |
 
 ## Known issues
 
 - The 3.1.1 flash fix still needs extended campaign coverage and a retest on M3 Air.
-- New scenes and effects can briefly pause while shaders or pipelines compile.
+- New scenes and effects can briefly pause while shaders or pipelines compile. Campaign frame pacing can still dip in heavier scenes.
+- Online room discovery and joining depend on the availability of the preview relay.
 
 Previously reported Gunsmith and loading-screen HUD glitches and shadow flashes are awaiting a targeted retest on 3.1.1.
 
@@ -150,10 +241,11 @@ Persistent data lives in `~/Library/Application Support/GRFS Recompiled/`:
 | `Game/` | Extracted game files |
 | `UserData/` | Profile, save data and preferences |
 | `Logs/` | Preparation/session logs |
+| `CacheTU3/` | TU3 Metal shader cache reused across launches |
 | `Diagnostics/Metal-2.1-…/` | Isolated native Metal session cache directories |
 | `Updates/`, `Backups/` | Staged updates and previous app backup |
 
-Updating does not intentionally erase these folders. Older caches are retained. Current Metal startup avoids the problematic stored-pipeline preload and uses isolated session caches; **a complete, portable, precompiled pipeline pack is not available**. The preparation panel does not imply that every possible shader or pipeline has been compiled. New work can still compile during gameplay.
+Updating does not intentionally erase these folders. Older caches are retained. The launcher can optionally prepare known Metal shader variants from the local TU3 cache before gameplay. Newly encountered shader variants and pipeline states can still compile during gameplay.
 
 ## Contributors wanted
 

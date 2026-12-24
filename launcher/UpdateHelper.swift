@@ -22,6 +22,12 @@ func apply(source: URL,target: URL, parent: Int32, backups: URL, reopen: Bool) t
         if fm.fileExists(atPath:backup.path) { try fm.removeItem(at:backup) }
         try fm.moveItem(at:incoming,to:backup)
     } catch { fputs("Backup retained at \(incoming.path): \(error)\n",stderr) }
+    do {
+        if let root = try UpdateStorage.transaction(containing: source, in: UpdateStorage.directory),
+           !UpdateStorage.inside(target, directory: root) {
+            try fm.removeItem(at: root)
+        }
+    } catch { fputs("Update staging cleanup deferred: \(error)\n", stderr) }
     print("Updated; previous app: \(backup.path)")
     fflush(stdout)
     if reopen {

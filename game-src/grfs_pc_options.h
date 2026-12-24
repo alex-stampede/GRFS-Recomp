@@ -11,6 +11,8 @@
 #include <rex/ui/keybinds.h>
 #include <rex/input/mnk/mnk_input_driver.h>
 #include <imgui.h>
+#include "grfs_menu_style.h"
+#include "grfs_online_menu.h"
 
 // Guest callbacks only publish state. All ImGui work stays on the UI thread.
 namespace grfs::options {
@@ -25,6 +27,14 @@ inline void NotifyVisibility() {
   std::lock_guard<std::mutex> lock(visibility_mutex);
   if (visibility_changed) visibility_changed();
 }
+inline bool SetOnlineMode(grfs::online::Mode mode) {
+  if (grfs::online::current_mode.exchange(mode) == mode) return false;
+  grfs::online::screen_generation.fetch_add(1);
+  grfs::online::toggle_controls.store(false);
+  NotifyVisibility();
+  return true;
+}
+
 inline void ApplyPerformanceHUD(bool enabled) {
 #if REX_PLATFORM_MAC
   using Setter = void (*)(int, int);
@@ -48,6 +58,15 @@ inline void NotifyClose() {
     REXLOG_INFO("[GRFS OPTIONS] closed");
     NotifyVisibility();
   }
+}
+
+inline void RestoreKeyboardControls() {
+  for (const auto& name : rex::cvar::ListFlagsByCategory("Input/Keybinds/Controller"))
+    rex::cvar::ResetToDefault(name);
+  rex::cvar::ResetToDefault("mnk_mouse");
+  rex::cvar::SetFlagByName("mnk_mode", "true");
+  restore_mouse = false;
+  rex::input::mnk::SetMouseLookActive(false);
 }
 
 class Dialog final : public rex::ui::ImGuiDialog {
@@ -176,22 +195,35 @@ class Dialog final : public rex::ui::ImGuiDialog {
     if (!native_open.load()) { panel_open = false; capturing_.clear(); return; }
     Theme theme(font_);
     const float scale = std::max(1.0f, io.DisplaySize.y / 900.0f);
-    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - 280 * scale, 80 * scale), ImGuiCond_Always);
-    ImGui::SetNextWindowBgAlpha(0.95f);
-    ImGui::Begin("##grfs_pc_entry", nullptr, ImGuiWindowFlags_AlwaysAutoResize |
-        ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings |
-        ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav);
-    if (ImGui::Button(Text("PC SETTINGS [F5]", "AJUSTES DE PC [F5]"), ImVec2(240 * scale, 38 * scale)))
-      panel_open = !panel_open.load();
-    ImGui::End();
+    if (!panel_open.load()) {
+      ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - 280 * scale, io.DisplaySize.y * 0.92f),
+                              ImGuiCond_Always, ImVec2(0.0f, 1.0f));
+      ImGui::Begin("##grfs_pc_entry", nullptr, ImGuiWindowFlags_AlwaysAutoResize |
+          ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings |
+          ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav |
+          ImGuiWindowFlags_NoBackground);
+      if (menu_style::Button(Text("PC SETTINGS [F5]", "AJUSTES DE PC [F5]"), ImVec2(240 * scale, 38 * scale),
+                             menu_style::ButtonRole::Primary))
+        panel_open = !panel_open.load();
+      ImGui::End();
+    }
     if (!panel_open.load()) return;
     ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f),
                             ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(760 * scale, 610 * scale), ImGuiCond_Appearing);
+    const ImVec2 available(std::max(1.0f, io.DisplaySize.x - 24 * scale),
+                           std::max(1.0f, io.DisplaySize.y - 24 * scale));
+    ImGui::SetNextWindowSize(ImVec2(std::min(760 * scale, available.x),
+                                  std::min(610 * scale, available.y)), ImGuiCond_Appearing);
+    ImGui::SetNextWindowSizeConstraints(ImVec2(std::min(550 * scale, available.x),
+                                             std::min(250 * scale, available.y)), available);
     bool visible = true;
     ImGui::Begin(Text("GRFS // PC SETTINGS", "GRFS // AJUSTES DE PC"), &visible,
-                  ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings);
+                  ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings |
+                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     Capture(io);
+    const float footer_height = ImGui::GetFrameHeightWithSpacing() +
+                                2 * ImGui::GetTextLineHeightWithSpacing();
+    ImGui::BeginChild("settings", ImVec2(0, -footer_height));
     ImGui::TextColored(ImVec4(0.45f, 0.88f, 0.95f, 1), "%s", Text("LANGUAGE", "IDIOMA"));
     const char* names[] = {"English", "Español", "Français"};
     const char* ids[] = {"1", "5", "4"};
@@ -209,27 +241,49 @@ class Dialog final : public rex::ui::ImGuiDialog {
     int display_mode = rex::cvar::GetFlagByName("fullscreen") == "true" ? 0 : 1;
     if (ImGui::Combo(Text("Display mode", "Modo de pantalla"), &display_mode, display_modes, 2))
       Set("fullscreen", display_mode == 0 ? "true" : "false");
-    const char* resolutions[] = {"1280 x 720", "1600 x 900", "1920 x 1080", "Native / Nativa"};
+    if (display_mode == 1) {
+      constexpr const char* sizes[] = {"960 × 540", "1280 × 720", "1600 × 900", "1920 × 1080"};
+      constexpr const char* widths[] = {"960", "1280", "1600", "1920"};
+      constexpr const char* heights[] = {"540", "720", "900", "1080"};
+      int size_index = -1;
+      const auto width = rex::cvar::GetFlagByName("window_width");
+      const auto height = rex::cvar::GetFlagByName("window_height");
+      for (int i = 0; i < 4; ++i) {
+        if (width == widths[i] && height == heights[i]) size_index = i;
+      }
+      if (ImGui::Combo(Text("Window size", "Tamaño de ventana"), &size_index, sizes, 4)) {
+        Set("window_width", widths[size_index]);
+        Set("window_height", heights[size_index]);
+      }
+      ImGui::TextWrapped("%s", Text("Save and restart to apply the window size.",
+                                    "Guarda y reinicia para aplicar el tamaño de ventana."));
+    }
+    const char* resolutions[] = {"1280 × 720", "1600 × 900", "1920 × 1080", "Native / Nativa"};
     const char* resolution_ids[] = {"720", "900", "1080", "native"};
-    auto resolution = rex::cvar::GetFlagByName("grfs_output_resolution");
+    const auto resolution = rex::cvar::GetFlagByName("grfs_output_resolution");
     int resolution_choice = resolution == "720" ? 0 : resolution == "900" ? 1 : resolution == "1080" ? 2 : 3;
-    if (ImGui::Combo(Text("Output resolution limit", "Limite de resolucion de salida"),
-                     &resolution_choice, resolutions, 4))
+    if (ImGui::Combo(Text("Output resolution limit", "Límite de resolución de salida"),
+                     &resolution_choice, resolutions, 4)) {
       Set("grfs_output_resolution", resolution_ids[resolution_choice]);
-    ImGui::TextWrapped("%s", Text("Save and restart to apply. Works in native fullscreen. Preserves aspect ratio; does not change Xbox internal resolution.",
-      "Guarda y reinicia para aplicar. Funciona en pantalla completa nativa. Conserva la proporcion; no cambia la resolucion interna de Xbox."));
+    }
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("%s", Text("Native fullscreen. Save and restart to apply.",
+                                   "Pantalla completa nativa. Guarda y reinicia para aplicar."));
+    bool spatial = rex::cvar::GetFlagByName("grfs_metalfx_spatial") == "true";
+    if (ImGui::Checkbox("MetalFX Spatial", &spatial))
+      Set("grfs_metalfx_spatial", spatial ? "true" : "false");
+    ImGui::SameLine();
+    bool fxaa = rex::cvar::GetFlagByName("grfs_fxaa") == "true";
+    if (ImGui::Checkbox("FXAA", &fxaa)) Set("grfs_fxaa", fxaa ? "true" : "false");
+    ImGui::SameLine();
+    bool frame_metrics = rex::cvar::GetFlagByName("grfs_frame_metrics") == "true";
+    if (ImGui::Checkbox(Text("Log frame metrics", "Registrar tiempos de cuadro"), &frame_metrics))
+      Set("grfs_frame_metrics", frame_metrics ? "true" : "false");
     ImGui::Separator();
-    const char* limits[] = {Text("Unlimited", "Sin limite"), "30 FPS", "60 FPS", "120 FPS"};
-    const char* limit_ids[] = {"0", "30", "60", "120"};
-    auto limit=rex::cvar::GetFlagByName("grfs_present_limit");
-    int limit_choice=limit=="30"?1:limit=="60"?2:limit=="120"?3:0;
-    if(ImGui::Combo(Text("Presentation FPS limit", "Limite de FPS de presentacion"),&limit_choice,limits,4))
-      Set("grfs_present_limit",limit_ids[limit_choice]);
-    ImGui::TextWrapped("%s",Text("Applies immediately. Save to remember. Limits presentation, not game speed or new frames generated.",
-      "Se aplica al instante. Guarda para recordar. Limita la presentacion, no la velocidad del juego ni los cuadros nuevos que genera."));
+    ImGui::TextUnformatted(Text("Presentation: Unlimited", "Presentacion: Sin limite"));
     ImGui::Separator();
     bool hud = rex::cvar::GetFlagByName("grfs_performance_hud") == "true";
-    if (ImGui::Checkbox(Text("Performance HUD", "HUD de rendimiento"), &hud)) {
+    if (ImGui::Checkbox(Text("Enable Metal HUD", "Activar HUD de Metal"), &hud)) {
       Set("grfs_performance_hud", hud ? "true" : "false");
       ApplyPerformanceHUD(hud);
     }
@@ -244,12 +298,19 @@ class Dialog final : public rex::ui::ImGuiDialog {
     ImGui::TextWrapped("%s", Text("F6 captures / releases the mouse during gameplay.",
                                   "F6 captura o libera el raton durante la partida."));
     ImGui::Separator();
-    if (ImGui::Button(Text("Apply PC preset", "Aplicar preset de PC"))) {
+    if (menu_style::Button(Text("Apply PC preset", "Aplicar preset de PC"))) {
       rex::cvar::InvokeCommand("grfs_pc_controls", "");
       rex::input::mnk::SetMouseLookActive(false);
       dirty_ = true;
     }
     ImGui::SameLine();
+    if (menu_style::Button(Text("Restore keyboard defaults", "Restablecer teclado"))) {
+      RestoreKeyboardControls();
+      capturing_.clear();
+      dirty_ = true;
+      message_ = Text("Keyboard controls restored. Save settings to keep them.",
+                      "Controles de teclado restablecidos. Guarda los ajustes para conservarlos.");
+    }
     ImGui::TextDisabled("%s", Text("Click a binding; Esc cancels capture.", "Pulsa una tecla asignada; Esc cancela la captura."));
     const char* binds[][3] = {
       {"keybind_lstick_up", "Move forward", "Avanzar"},
@@ -273,7 +334,6 @@ class Dialog final : public rex::ui::ImGuiDialog {
       {"keybind_dpad_left", "D-pad left", "Cruceta izquierda"},
       {"keybind_dpad_right", "D-pad right", "Cruceta derecha"}
     };
-    ImGui::BeginChild("bindings", ImVec2(0, -80 * scale), true);
     for (const auto& row : binds) {
       ImGui::PushID(row[0]);
       ImGui::TextUnformatted(Text(row[1], row[2]));
@@ -283,22 +343,25 @@ class Dialog final : public rex::ui::ImGuiDialog {
       else if (value == "LMB") value = Text("Left mouse", "Clic izquierdo");
       else if (value == "RMB") value = Text("Right mouse", "Clic derecho");
       if (capturing_ == row[0]) value = Text("Press a key...", "Pulsa una tecla...");
-      if (ImGui::Button(value.c_str(), ImVec2(190 * scale, 0))) {
+      if (menu_style::Button(value.c_str(), ImVec2(190 * scale, 0),
+                             menu_style::ButtonRole::Secondary, capturing_ == row[0])) {
         capturing_ = row[0]; capture_frame_ = ImGui::GetFrameCount();
       }
       ImGui::PopID();
     }
     ImGui::EndChild();
-    if (ImGui::Button(Text("Save settings", "Guardar ajustes"))) Save();
+    ImGui::Separator();
+    if (menu_style::Button(Text("Save settings", "Guardar ajustes"))) Save();
     ImGui::SameLine();
-    if (ImGui::Button(Text("Save and restart", "Guardar y reiniciar")) && Save()) {
+    if (menu_style::Button(Text("Save and restart", "Guardar y reiniciar"), {},
+                           menu_style::ButtonRole::Primary) && Save()) {
       if (!restart_game || !restart_game())
         message_ = Text("Could not restart. Settings saved; close and reopen the launcher.",
                         "No se pudo reiniciar. Ajustes guardados; cierra y vuelve a abrir el launcher.");
     }
     ImGui::SameLine();
-    if (ImGui::Button(Text("Back to game options", "Volver a opciones"))) visible = false;
-    if (dirty_) { ImGui::SameLine(); ImGui::TextUnformatted(Text("Unsaved changes", "Cambios sin guardar")); }
+    if (menu_style::Button(Text("Back to game options", "Volver a opciones"))) visible = false;
+    if (dirty_) ImGui::TextUnformatted(Text("Unsaved changes", "Cambios sin guardar"));
     if (!message_.empty()) ImGui::TextWrapped("%s", message_.c_str());
     ImGui::End();
     if (!visible) { panel_open = false; capturing_.clear(); }
@@ -318,10 +381,25 @@ REXCVAR_DEFINE_COMMAND(grfs_notify_options_close, [] { grfs::options::NotifyClos
                        "GRFS/Internal", "Native options close notification").debug_only();
 REXCVAR_DEFINE_COMMAND_ARGS(grfs_notify_screen, [](std::string_view screen) {
   REXLOG_INFO("[GRFS SCREEN] {}", screen);
+  using grfs::online::Mode;
+  auto mode = Mode::None;
+  if (screen == "Multiplayer.feu") mode = Mode::PvP;
+  else if (screen == "Campaign.feu") mode = Mode::Campaign;
+  else if (screen == "HoldTheLine.feu") mode = Mode::Guerrilla;
+  grfs::options::SetOnlineMode(mode);
   if (screen == "Options.feu") grfs::options::NotifyOpen();
   else grfs::options::NotifyClose();
 }, "GRFS/Internal", "Native menu screen notification").debug_only();
 
 REXCVAR_DEFINE_INT32(grfs_present_limit, 0, "GRFS/Display",
     "Host presentation limit: 0 (unlimited), 30, 60 or 120; does not change guest timing")
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+
+REXCVAR_DEFINE_BOOL(grfs_metalfx_spatial, false, "GRFS/Display",
+    "Use MetalFX Spatial to upscale the guest image")
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+REXCVAR_DEFINE_BOOL(grfs_fxaa, false, "GRFS/Display", "Apply FXAA to the guest image")
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+REXCVAR_DEFINE_BOOL(grfs_frame_metrics, false, "GRFS/Performance",
+    "Log guest frame cadence, new presentations and host presentation cadence")
     .lifecycle(rex::cvar::Lifecycle::kHotReload);

@@ -6,6 +6,8 @@ Native AppKit XDVDFS installer and signed updater. See the root [README](../READ
 | :--- | :--- |
 | `main.swift` | App entry point and ISO inspection/extraction CLI |
 | `Launcher.swift` | ISO selection, validation, progress, game launch, persistent data |
+| `TitleUpdate.swift` | Local game clone and verified TU3 overlay |
+| `DLCInstallation.swift` | Local DLC verification, installation progress, and atomic import |
 | `Updater.swift` | GitHub Release lookup, user consent, Ed25519 verification, staged download |
 | `UpdateHelper.swift` | App replacement, previous-version backup, and relaunch |
 | `LauncherTheme.swift` | GRFS artwork, dark AppKit theme, progress and action button |
@@ -19,9 +21,9 @@ Native AppKit XDVDFS installer and signed updater. See the root [README](../READ
 
 For the complete game-free host suite, run `python3 scripts/check_contributor.py` from the repository root. It compiles all current Swift sources and runs tests in temporary directories. See [developer setup](../docs/BUILDING.md) and [validation requirements](../docs/TESTING.md). The manual commands below describe individual checks.
 
-Compile `main.swift`, `Launcher.swift`, `Updater.swift`, `LauncherTheme.swift`, and `LegacyBackups.swift` with AppKit and CryptoKit to `/private/tmp/grfs-launcher-build`, then run `python3 launcher/test_iso.py`.
+The host suite builds the current launcher with AppKit and CryptoKit before invoking `test_iso.py`. For packaging the current launcher, use the [TU3 build notes](../tu3/README.md).
 
-Compile `UpdateHelper.swift` with AppKit to `/private/tmp/grfs-update-helper`, then run `python3 launcher/test_updates.py`.
+Run `python3 scripts/check_contributor.py` to build the updater helper and exercise the launcher and updater tests.
 
 Tests cover extraction, malformed images, signature validation, tampering, incorrect keys, allowed download origin, build comparisons, app replacement, previous-version backup, and preservation of external save data. The published Release's lookup, manifest verification, download checksum, app identity/build, and code signature have also been exercised through the updater against GitHub.
 
@@ -63,3 +65,32 @@ Apply macos-texture-exp-adjust.patch and macos-pipeline-preload-bypass.patch in 
 ### v0.10.0.11 packaging
 
 Apply macos-three-shader-flow.patch and macos-independent-clear-pair.patch after the retained v10 patches; copy patches/ClearPairGuard.h alongside render_target_cache.cpp. The explicit dynamic-rendering helper adds a method but no class fields. Rebuild both command_processor.cpp and render_target_cache.cpp. Package the tested GPU library with GRFS_GPU_FILE. Launcher enables GRFS_FORWARD_FLOW=1 and GRFS_CLEAR_PAIR=1 with separate CacheCombinedFlowV1. Original fallback, saves and installer remain. See docs/validation-combined-flow-20261028.md.
+
+### TU3 storage
+
+The launcher locates an existing profile through its `installation.json`. Use
+**Open Existing Installation…** from the app menu to register a profile in a
+custom folder. Choose the desired profile if the launcher discovers several.
+
+The launcher uses one `Game` directory. Fresh installations place the XEXP
+patch files next to the original XEX files. The runtime applies the patches
+when loading the game.
+
+For a prior two-directory installation, the launcher checks the common files
+and keeps content unique to either tree. When the old `Game-TU3` already has
+everything needed, the launcher activates it with a directory swap. If both
+trees have unique files, it first builds and verifies a combined tree.
+Conflicts are reported before activation. A journal lets the next launch
+finish cleanup after an interruption without deleting the active game.
+
+### Launcher scratch space
+
+The downloader removes the ZIP after verifying the extracted app. Once the
+replacement succeeds, the helper removes that transaction's staging directory.
+On startup the launcher also removes recognized stages at least one day old
+whose build is at or below the installed build.
+
+Use **Move Diagnostics to Trash…** from the app menu to clear recorded captures
+and diagnostic caches for the selected profile. Normal play does not create a
+shader preparation progress file. A preparation progress file goes in its
+session log directory and is removed when the game exits.
