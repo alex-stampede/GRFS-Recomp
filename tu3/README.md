@@ -1,8 +1,8 @@
 # TU3 integration for Xbox 360 media 2DF41A75
 
-This worktree is based on v3.1.1. The title-specific ReXGlue manifest records TU3 entry points and the module registry for Default and AICLASS. Apply the firing-range guard after code generation using apply-guard.py alongside the generated directory.
+TU3 has been part of the standard launcher since 3.1.3. The title-specific ReXGlue manifest, `grfs_manifest.toml`, records TU3 entry points and the module registry for Default and AICLASS. After code generation, copy `apply-guard.py` next to the `generated` directory and run it to apply the firing-range guard.
 
-The private build and test workspace is the parent of this worktree. There, prepare-tu3.py validates an original disc and update package, stages the verified sibling XEXP files for ReXGlue, and retains the non-executable files on update:. No game files, generated title code, title update files or save data belong in this worktree.
+Preparing the code-generation inputs is not public yet. The maintainer's private `prepare-tu3.py` validates an original disc and update package, stages the verified XEXP files beside their XEX files for ReXGlue, and keeps the non-executable files on `update:`. No game files, generated title code, title update files or save data belong in this repository.
 
 ## PC settings on TU3
 
@@ -25,8 +25,11 @@ binaries, and pinned updater key. It replaces the two recompiled game modules an
 bundles the verified TU3 payload. It writes the app, ZIP and unsigned update
 manifest. See [release maintenance](../RELEASING.md) for the signing step.
 
-At runtime the launcher prepares an APFS clone of the compatible game, places the
-three XEXP files alongside their matching originals, and mounts the bundled
-update assets at `update:\`. The DLC installer stages verification and extraction
+The result keeps the 3.1.1 renderer and does not include the online libraries that
+the current launcher needs. See [BUILDING.md](../docs/BUILDING.md) before using it.
+
+At runtime the launcher places the three XEXP files alongside their matching
+originals in `Game/`, merging an older `Game-TU3/` folder if there is one, and mounts
+the bundled update assets at `update:\`. The DLC installer stages verification and extraction
 outside the live content directory and publishes the verified content and its
 metadata together.

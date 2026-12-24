@@ -242,7 +242,7 @@ Persistent data lives in `~/Library/Application Support/GRFS Recompiled/`:
 | `UserData/` | Profile, save data and preferences |
 | `Logs/` | Preparation/session logs |
 | `CacheTU3/` | TU3 Metal shader cache reused across launches |
-| `Diagnostics/Metal-2.1-…/` | Isolated native Metal session cache directories |
+| `Diagnostics/` | Diagnostic captures, test caches and per-launch caches from older versions. **Move Diagnostics to Trash…** clears it |
 | `Updates/`, `Backups/` | Staged updates and previous app backup |
 
 Updating does not intentionally erase these folders. Older caches are retained. The launcher can optionally prepare known Metal shader variants from the local TU3 cache before gameplay. Newly encountered shader variants and pipeline states can still compile during gameplay.
@@ -251,7 +251,7 @@ Updating does not intentionally erase these folders. Older caches are retained. 
 
 Help with **Metal resource synchronization, material correctness, frame pacing, shader/pipeline compilation and reproducible builds** is welcome. This is a heavily AI-assisted experimental project. Small reviewed fixes and reproducible captures are especially valuable.
 
-Start with [CONTRIBUTING.md](CONTRIBUTING.md), [BUILDING.md](docs/BUILDING.md), the [architecture map](docs/ARCHITECTURE.md), and [testing guide](docs/TESTING.md). Some older developer pages describe the legacy Vulkan backend; use the **versioned native Metal source overlay attached to native Metal releases** for that backend. A complete verified ISO-to-runtime rebuild remains work in progress. The launcher packaging script alone does not rebuild the game or all native Metal components.
+Start with [CONTRIBUTING.md](CONTRIBUTING.md), [BUILDING.md](docs/BUILDING.md), the [architecture map](docs/ARCHITECTURE.md), and [testing guide](docs/TESTING.md). The native Metal backend source is in the **versioned source overlay attached to each native Metal release**. The 0.10.x validation pages in `docs/` describe the legacy Vulkan backend. A complete verified ISO-to-runtime rebuild remains work in progress. The launcher packaging script alone does not rebuild the game or all native Metal components.
 
 Report problems through [GitHub Issues](https://github.com/alex-stampede/GRFS-Recomp/issues/new/choose), including release, Mac model, macOS version and reproduction steps. Review logs before attaching them. Do not upload ISOs or original game data.
 

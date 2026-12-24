@@ -1,89 +1,52 @@
-# GRFS PC options — v0.10.0.4
+# GRFS PC options and online menu hooks
 
-This directory contains the original host-side UI additions for the options
-candidate. It does not contain a game executable, assets, or the generated
-PowerPC implementation.
+This directory contains the host-side UI compiled into the game executable: the **PC Settings** panel, the hooks that show the online room controls, and the keyboard and mouse presets. It does not contain a game executable, assets, or the generated PowerPC implementation.
 
-The development build adds a **PC Settings** button to **Extras → Options**.
-The button also has an F5 shortcut while that screen is open. This is a host
-overlay tied to the original screen lifecycle; it does not rewrite the game's
-menu assets. The original audio and subtitle controls stay accessible.
+| File | Responsibility |
+| --- | --- |
+| `grfs_app.h` | App class: preferences path, dialogs, F5/F6/F8 bindings, PC preset, language commands, save and restart |
+| `grfs_pc_options.h` | PC Settings panel, its preferences, and the screen notifications from the game |
+| `grfs_online_menu.h` | Room buttons for Multiplayer, Campaign and Guerrilla; calls `libGRFSOnlineMenu.dylib` |
+| `grfs_menu_style.h` | Shared colors and buttons |
+| `grfs_frame_counter.h` | Forwards `VdSwap` to the runtime and notifies the title library of each guest swap |
+| `grfs_output_size.h` | Output size calculation used by the runtime's resolution limit patch |
+| `test_output_size.cpp` | Runs in `scripts/check_contributor.py` |
+| `test_options_state.cpp` | Checks the screen notifications; needs the ReXGlue SDK, so the host checks do not run it |
 
-Features:
+## PC Settings
 
-- English, Spanish, and French menu language selection, applied after saving
-  and restarting. Spanish was confirmed by the owner in the earlier candidate.
-- Opt-in mouse camera, sensitivity adjustment, and editable keyboard and
-  mouse-button assignments.
-- PC preset with left-click fire, right-click aim, R reload, and middle-click
-  right-stick press. F6 releases/captures the mouse during gameplay.
-- Preferences in `UserData/grfs.toml`, outside the signed application.
-- A cyan and dark-blue theme that reads Arial from macOS rather than bundling
-  a third-party font.
+The panel opens from **Extras → Options** with the **PC Settings** button or F5, only while that screen is open. It is a host overlay tied to the original screen; it does not rewrite the game's menu assets. The original audio and subtitle options stay accessible.
+
+- **Language:** English, Spanish or French menus, applied after a restart.
+- **Display:** fullscreen or windowed, window size, output resolution limit, MetalFX Spatial and FXAA. **Save and restart** applies size changes.
+- **Diagnostics:** Apple's Metal HUD and optional frame metrics in `game.log`.
+- **Controls:** mouse camera and sensitivity, editable bindings, **Apply PC preset** and **Restore keyboard defaults**.
+
+Preferences are saved in `UserData/grfs.toml`, outside the signed application. The panel reads Arial from macOS rather than bundling a third-party font.
+
+F4, F5 and F6 cannot be assigned to a control. F6 captures or releases the mouse during gameplay. F8 shows or hides the Campaign and Guerrilla room controls.
 
 ## Build integration
 
-Copy `grfs_app.h`, `grfs_pc_options.h` and `grfs_frame_counter.h` into the game's `src/` directory.
-Keep the existing `main.cpp` that includes the generated default image config
-before `grfs_app.h`. Apply `patches/grfs-native-options.patch` at the game
-project root **after** generating the code; regeneration may remove this hook.
-Apply `patches/xgetlanguage-user-preference.patch` at the SDK root.
+1. Generate the game code, then apply the screen hook. For TU3, run `python3 tu3/apply-options.py path/to/generated/aiclass`. For the base game, apply `patches/grfs-native-options.patch` at the game project root. Regenerating the code removes the hook, so apply it again each time.
+2. Copy the headers in this directory into the game's `src/` directory. For TU3, use `online/native/grfs_main.cpp` as the entry point. It includes the generated configuration before `grfs_app.h`, and closes the room controls when a match loads.
+3. Apply `patches/xgetlanguage-user-preference.patch` and `patches/macos-output-resolution.patch` at the SDK root and rebuild the runtime.
+4. Build `grfs` and the AICLASS module with the existing ImGui include path. Package them with the matching runtime and Metal library as described in [BUILDING.md](../docs/BUILDING.md).
 
-The game target needs the existing ImGui include path. Build `grfs`, then
-package its executable, the rebuilt `libgrfs_AICLASS_X360_F.dylib`, and the
-SDK's rebuilt `librexruntime.dylib` together with the established runtime and
-Vulkan resources. Do not replace the GPU library with an unrelated build.
+The game reports each native screen name through a host command. `Options.feu` shows the PC Settings button; `Multiplayer.feu`, `Campaign.feu` and `HoldTheLine.feu` (Guerrilla) show the matching room controls. Event callbacks only publish atomic state, and all UI work stays on the UI thread. Game input is paused while the PC panel is open.
 
-The observer calls a host cvar command only after the native `ScreenLoaded`
-event is matched. `Options.feu` activates the button; another screen name
-removes it. UI work stays on the UI thread, and the event callback publishes
-atomic state. Input polling is gated while the PC panel is open.
+Dialogs are registered with ImGui only while their screen is open. An empty registered dialog would force continuous host redraws. Shutdown invalidates queued tasks before the dialogs are deleted.
 
-## Validation and limitations
+**Save and restart** writes a one-use request supplied by the launcher, then closes the game window. The launcher starts the game again only for a matching request and exit status zero.
 
-Compilation and app signature checks passed. The owner confirmed the first
-working integrated button and opened the panel. The redesigned panel was
-visually checked, and its saved sensitivity value was verified on disk.
-The command bridge test covers repeated opens, capture restoration, and
-Options → Extras transitions. The original gameplay mouse input and Spanish
-menus were confirmed by the owner before the menu integration.
+## Metal HUD
 
-Mouse look still emulates the right stick and retains the game's turn-speed
-limit. Key capture supports letters, digits, common navigation keys, mouse
-buttons, and modifier chords; standalone modifiers are not supported by the
-current driver. F4, F5, and F6 remain reserved. In-game prompts still use Xbox
-button names. Cinematic graphical artifacts remain unresolved.
+**Enable Metal HUD** turns Apple's overlay on or off for the active game surface. It shows presentation statistics, which can include repeated images. The separate guest-rate overlay from 0.10.0.7 was removed in 2.1.2.
 
-Included in the v0.10.0.4 release.
+The HUD code is part of the title library, not the game executable. The version in current releases is `launcher/PerformanceHUD.mm` in the native Metal source overlay. The copy in this repository is the older 0.10.x version.
 
+## Limitations
 
-Menu-footer experiments were withdrawn at the owner’s request and are not part of this candidate. Original game button prompts remain.
-
-## v0.10.0.7: idle UI and performance HUD
-
-The dialog object remains alive but is registered with ImGui only while native
-Options is open. Screen notifications queue attachment changes on the UI thread;
-shutdown invalidates queued tasks before deleting the dialog. This avoids
-continuous host redraws from an invisible dialog. Other SDK overlays retain their
-normal lifecycle.
-
-On macOS the game executable forwards `__imp__VdSwap` to the existing runtime
-implementation using `RTLD_NEXT`, preserving the original context and return
-values, then records one CPU-side guest swap request if the native HUD is enabled.
-`launcher/PerformanceHUD.mm` belongs in the injected title shim. The HUD uses a
-mouse-transparent AppKit view and a 4 Hz timer, not a persistent ImGui dialog.
-It counts requests, not GPU-completed frames or unique displayed images. It writes
-no trace files unless the local diagnostic `GRFS_HUD_TRACE` environment flag is
-explicitly set. The normal launcher disables the inherited Apple HUD.
-
-## v0.10.0.8: output cap and restart
-
-Apply `patches/macos-output-resolution.patch` to the SDK and rebuild the runtime.
-The F5 cap is snapshotted on first surface query, after configuration loading,
-and applied only on restart. Save and restart calls the app's deferred window-close
-request after atomically writing a per-launch request supplied by the launcher.
-The launcher relaunches only for a matching token and exit status zero.
-Original savedata, cache, mip0 and synchronous shader handling are retained.
-The isolated build procedure in `performance/output-resolution-20261023/build_runtime.py`
-was used locally to replace only the surface and application entry objects;
-its unmodified runtime relink matched the protected v7 binary byte-for-byte.
+- Mouse look emulates the right stick and keeps the game's turn-speed limit.
+- Key capture supports letters, digits, function keys, common navigation keys, mouse buttons and modifier chords, but not a modifier key by itself.
+- In-game prompts still use Xbox button names.
