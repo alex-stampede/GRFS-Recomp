@@ -7,7 +7,9 @@ for anyone building a Blender importer for the data the launcher extracts.
 The repository does not contain game data or the generated PowerPC code. The
 details below come from reading a locally extracted copy of the game (build
 string `PDC-BLD-037-GR-GRFS1`) with the reader in
-`BruteForce-Blender/grfs_importer/yeti/big.py`. Do not commit extracted assets,
+`GRFS-Blender/grfs_importer/yeti/big.py`. The Blender add-on in that repository
+(`GRFS-Blender/grfs_importer/`) implements everything marked confirmed below;
+§4 says which parts it covers. Do not commit extracted assets,
 dumps or hashes of game files (see [ARCHITECTURE.md](ARCHITECTURE.md)).
 
 Confidence labels used below:
@@ -18,7 +20,7 @@ Confidence labels used below:
 - **Unknown**: only located, not decoded.
 
 Sample keys are given so that each claim can be checked again. Where this file
-disagrees with `BruteForce-Blender/docs/FORMATS.md`, this file is the newer
+disagrees with `GRFS-Blender/docs/FORMATS.md`, this file is the newer
 reading (see §5).
 
 ## 1. Where the files are
@@ -37,10 +39,11 @@ After installation, the launcher's `Game/` folder
 | `Default.xex`, `AICLASS_X360_F.xex` | Game code | No |
 
 The archive does not store file names. Each entry has a 32-bit key and a type
-byte. The only readable names in the model data are collision object names
-(type 86) and bone names (type 134 skeletons and type 35 skins). Levels have
-no names, apart from world-group names such as `Bta01_Worlds` in 12 of them
-(type 95, §3.7).
+byte. Editor names survive in a few places, and §3.9 shows how to reach
+them from a visual: collision object names (type 86), action-set names
+(type 19), loader names (type 87), rig names (type 134), bone names (type 134
+skeletons and type 35 skins) and world-group names such as `Bta01_Worlds` in
+12 levels (type 95, §3.7).
 
 **Byte order.** Most asset data is little-endian, but not all of it: animation
 clip values (floats and packed rotations, §3.6) are **big-endian** while the
@@ -143,7 +146,9 @@ visuals, 4,329 type 27 geometry headers, 3,501 type 30 materials and 15,500
 type 13 level objects exist only as groups; reading them as missing loses a
 large part of every level. An earlier reading of this list started at byte 4
 instead of 5, so its values matched nothing and groups were taken to have no
-data.
+data. `YetiBig.read()` and `read_split()` in `big.py` now read a group's first
+copy transparently, so callers do not need to know whether a key is a file or a
+group.
 
 ## 3. Asset types for Blender
 
@@ -165,13 +170,16 @@ Followed through the dependency keys (§2.3):
 25 visual ─► 27 geometry header ─► 115 vertex/index buffers
           │   (draw batches, bone palettes, bounding box)
           ├► 30 material (one per batch)   ─► 32 texture descriptor ─► 126 pixel chunk(s)
-          │                                └► 38 shader binding
+          │                                └► 38 shader graph
           └► 35 skin (the mesh's own bone list and bind matrices; otherwise 0xFFFFFFFF)
 
 117 skeleton set ─► 134 skeleton (shared human rigs: bone names, hierarchy, rest pose)
-48 animation bank ─► 50 clip ─► 51 events ('.aev')
+54 level / 111 ─► 48 animation bank ─► 50 clip ─► 51 events ('.aev')
+                                    └► 49 ─► 50 clips
 19 action set ─► 50 clips, 13 objects
 86 collision object ◄─ 80 hull ◄─ 81
+88 bank list ─► 87 loader (one per bank ID) ─► 13 objects   (§3.10)
+129 data table ─► 16 curves; rows name objects by (bank ID, element ID), not by key
 ```
 
 Bones are not linked by key. Skins (type 35), skeletons (type 134) and clips
@@ -212,6 +220,26 @@ u8  number of mip levels in this chunk
 zlib data            // inflates to exactly those mips, largest first, tightly packed
 ```
 
+**Uncompressed variant (confirmed).** The `u16` after the format is a storage
+mode: 4 for the zlib layout above, 0 for raw data. A mode 0 chunk has a 10-byte
+header and no chain total:
+
+```
+u32 version (2)
+u16 format
+u16 0
+u8  first mip level in this chunk
+u8  number of mip levels in this chunk
+mip data             // raw, same packing as the inflated data above
+u32 unknown
+```
+
+384 file chunks and 45 group copies use it (formats 8, 12 and 39). The size is
+exactly `10 + mip bytes + 4` in every sample; e.g. `771A43D2` is 10,934 bytes
+for a 128 × 128 DXT1 chain of 6 mips (10,920 bytes). These were the "zlib
+fails at offset 14" files of the earlier notes. With both variants and format
+10 (below), all 20,793 type 32 descriptors (files and groups) decode.
+
 Large textures are split so that the top one or two mips each get their own
 chunk. For example `FD70A776` (512 × 512, format 5, 10 mips) has three chunks
 holding mips 0, 1 and 2–9. The inflated sizes match the mip sizes exactly.
@@ -229,7 +257,7 @@ sample to an image (format 40: all three samples listed in its note):
 | 40 | 56 | CTX1 two-channel normal map, 0.5 byte/pixel, **not swapped** | Confirmed (clean normal maps; see below) | `0031746E`, `9F2AF66F` |
 | 4 | 2 | 4 bytes/pixel | Probable 32-bit colour | `6811EAA3` |
 | 15 | 2 | 1 byte/pixel, uncompressed | Probable L8 or A8 | `F420332D` |
-| 10 | 1 | — | Unknown | `3502366F` |
+| 10 | 1 (+1 group) | DXT3 / BC2: 8 bytes of explicit 4-bit alpha (texel *i* in byte *i*/2, low nibble first), then a DXT1 colour block in four-colour mode | Confirmed (clean images, soft alpha edges) | `3502366F`, `A82068D8` |
 
 Notes:
 
@@ -237,6 +265,10 @@ Notes:
   mips is exactly 87,380 bytes, which is 4 bytes/pixel.
 - For formats 39 and 40 the header's total is the size the chain would have at
   4 bytes/pixel. The actual mip data is 1 and 0.5 byte/pixel.
+- Format 10 was told apart from DXT5 by its alpha bytes: blocks such as
+  `FF FF 44 44 00 00 00 00` are clean DXT3 rows (alpha 15, 15, 4, 0), and
+  neighbouring nibbles differ by 0.7 on average (5.3 for random data). Read as
+  DXT5, the same block would have equal endpoints and meaningless indices.
 - `F1227A75` (256 × 256, format 5, 1 mip, the byte after the format = 1) holds
   4 × 256 × 256 pixels. That byte may mark an array, cube or atlas texture.
   This is unresolved.
@@ -258,17 +290,283 @@ for `0031746E` (128 × 128, 6 mips, one chunk), `9F2AF66F` and `3E20BDFF`
 trying DXT1 and BC4. All 56 format 40 textures are 64 to 2048 pixels on a side.
 
 To write a DDS: inflate each chunk, join the mips in order, byte-swap format 39
-data, and use the matching DXGI format (BC1, BC3, BC5, B8G8R8A8). Blender reads
+data, and use the matching DXGI format (BC1, BC2, BC3, BC5, B8G8R8A8). Blender reads
 DDS directly. For format 40, decode to RGBA8 with z rebuilt as above (exact),
 or transcode each block to BC5. A BC5 transcode is approximate: each channel
 becomes one BC4 block with the same endpoints, but CTX1's 1/3 and 2/3 points
 fall between BC4's sevenths.
 
-**Materials (type 30, probable).** 3,484 entries. Their dependencies are type
-32 textures and a type 38 shader binding (which contains `eSID_MainOutput`).
-Use them to work out which textures make up a material. The slot of each
-texture (diffuse, normal from format 39, baked lighting) has not been mapped.
-Format 8 greyscale textures that look like baked room lighting are common.
+**Materials (type 30).** 3,484 files (6,985 with groups). Dependency 0 is
+`0xFFFFFFFF`; then come the material's textures, as type 32 keys and type 255
+normal-map entries, and last its type 38 shader graph. The payload (about 140
+bytes, with a colour such as (1, 1, 1, 1) at 0x0E) is mostly undecoded. What
+is known:
+
+- **Byte 1, bit 0: the material uses its base texture's alpha (probable).**
+  It is set in 92% of the 583 materials whose Tex2D labels contain "Alpha",
+  and in 17% of the other 6,281. `3F200EB8` (an "Augmented Reality" distance
+  marker; the shader's own comment says to draw it with additive or multiply
+  blending) has it set and no label; its DXT5 texture `3F200EB5` stores alpha
+  equal to brightness (correlation 0.999), so linking alpha masks the black
+  background. Byte 1 is `0x42` in most opaque materials; bits 2 and 7 are set
+  together in 55% of the alpha-labelled ones (alpha test against blend is a
+  guess). Byte 0 is 1 and byte 3 is `0x80` in every material.
+- **Vertex colour as opacity and tint (probable).** 677 materials have an
+  `eSID_VertexColor` node in their graph; 175 of them also have byte 1 bit 0
+  set. The FX shaders say what the vertex colour does in their comments:
+  `782268CB` (light smoke on a mesh, used by material `782268CA` on 18
+  visuals such as `7822B442`) reads *"Stage 0: Diffuse map on UV1 using Green
+  Chanel for Alpha mask. Vertex Paint: RGB: Color Tint, A: Alpha"*, and
+  `9D240614` reads *"also uses vertex alpha to control opacity, if diffuse
+  has no alpha channel, only vertex alpha is used"*. The data agree: the
+  smoke texture `7820F528` is DXT1 (opaque) greyscale, and the vertices of
+  the planes that use it have alpha 0–212 (mean 15–68), so the plane edges
+  fade out. 14 graphs name a colour channel for alpha (all "Green"), 26 say
+  "Color Tint", 42 say "A: Alpha".
+- **Mask-only materials (probable).** `AD05D439`, on visual `AD05D43C` (a
+  flat 58 × 26 m plane at ground level, so a decal), has one type 32 texture,
+  labelled `Mask_Puddle` (greyscale DXT1, `AD05D440`), a normal map, byte 1
+  bit 0 set and a VertexColor node; its vertex alpha is 0–127. Read as
+  opacity = mask × vertex alpha. 11 materials have no colour texture and a
+  texture labelled "mask" with bit 0 set.
+- **Screen-space effects.** Materials with no textures whose type 38 graph
+  has a vertex `eSID_CustomCodeVtx` writing `_vProjPosition` draw their quad
+  in screen space. `A926EB89` (on visual `A926EB21`) blurs the frame buffer
+  (`tex2D(s11, …)` over 25 taps) and outputs white otherwise, so it shows as
+  a white card when imported. Nothing of it should be rendered in Blender.
+- **Texture stages and samplers (probable).** The dependencies between the
+  leading null and the shader are the material's texture **stages**, in
+  order: type 32 keys, type 255 entries and `0xFFFFFFFF` for an empty stage.
+  Shader-graph texture nodes address them by stage (below). The payload has
+  one 6-byte record per stage, `02 <stage> <u> <v> <a> <b>`, preceded by the
+  count: the count equals the number of stages in 6,426 of 6,985 materials.
+  `u` and `v` are 1, 2 or 4 (4 on decals and trims, so probably clamp, with
+  1 wrap); `a` and `b` are undecoded.
+- **Material inputs (confirmed position, probable roles).** The payload ends
+  with three RGBA blocks, found in all 6,985 materials:
+  `a0 01 f32[4]`, `02 60 01 f32[4]`, `?? a0 01 f32[4]`, then 4 bytes. They
+  are the values of the shader's `MaterialInput2`, `MaterialInput1` and
+  `MaterialInput3`, i.e. of its `MaterialColor_Diffuse`, `_Emissive` and
+  `_Specular` nodes. Evidence: the second block differs from (0, 0, 0, 0) in
+  1,255 of the 1,760 materials whose graph has only an Emissive node, and the
+  third differs from white in 279 of the 291 whose graph has Diffuse, Emissive and Specular nodes;
+  vehicle material `1E03A48B` has its "VehicleColor" (a Diffuse node) red in
+  the first block. Blocks the graph does not read keep stale values.
+
+**Normal maps (type 255, confirmed).** 828 entries (286 files, 542 groups), a
+4-byte payload (a small u32) and four dependencies:
+`[k + 1, texture, k + 1, 0xFFFFFFFF]`, where `k + 1` resolves to nothing. The
+texture is format 39 in 659, format 40 in 154 and format 12 in 11. Type 255
+is the **only** entry that refers to the 813 format 39/40 textures, so a
+material's normal map is found through its type 255 dependency, never in its
+type 32 list.
+
+**Shader graphs (type 38, layout confirmed).** 642 entries (224 files; 1,511
+distinct payloads once group copies are counted). The payload is the engine
+shader editor's whole document: up to eight sub-graphs (one per LOD), every
+node with its links and parameters, and the editor's node positions. All
+1,511 payloads parse to the last byte with the layout below, and no link
+points outside its sub-graph. Module: `yeti/shader.py`; the Blender
+translation is `importers/shadergraph.py`.
+
+```
+u32   flags                  low byte 10 (9 in 10 old graphs); high byte 0x10–0x50 in about 300
+u32   stage_texture[16]      per-stage fallback type 32 keys; 0xFFFFFFFF = none
+sub-graph × 8 (× 4 in 14 old graphs):
+  f32   lod_distance         0, then 10, 30, 60 m (also 35, 37, 40, 45)
+  u32   0x102                version
+  u32   editor counter
+  u32   mode                 0x3 in sub-graphs 0–3, 0x403 in 4–7
+  u32   node_count
+  u32   1
+  node × node_count:
+    u32   name length        NUL not counted
+    char  name[]             "eSID_<type>\0", zero-padded to 4 bytes (pad bytes are junk)
+    u32   n_inputs
+    { u32 source, u32 output, u32 swizzle } × n_inputs
+    params                   fixed size per node type (table below);
+                             Comment, CustomCode, CustomCodeVtx: u32 length, text, pad to 4
+editor layout:
+  u32 × 3
+  per sub-graph: i32 view_x, i32 view_y, f32 zoom, u32 n,
+                 n × 132 bytes { u32 node (1-based), i32 x, i32 y, 0 × 28, u32 1, u32 flags }
+u32   0
+```
+
+- **Sub-graphs.** Sub-graph 0 is the full shader. The others are LOD
+  replacements: 171 payloads have nodes in sub-graph 1, 163 in 2, 21 in 3,
+  18 in 4 and none in 5–7. An empty one is a lone MainOutput with nothing
+  connected. Import sub-graph 0.
+- **Links.** `source` is the 1-based index of a node in the same sub-graph;
+  0 means not connected. `output` picks an output of a multi-output node: it
+  is non-zero only on `CustomCode`/`CustomCodeVtx` (`Out2`) and
+  `DiffuseCube`. `swizzle` picks components:
+
+  | Code | Uses | Meaning |
+  | --- | --- | --- |
+  | 0 | 2,758 | whole value |
+  | 1 | 27,597 | whole value (the editor default) |
+  | 4 | 6,507 | `.r` / `.x` |
+  | 5 | 2,468 | `.g` / `.y` |
+  | 6 | 683 | `.b` / `.z` |
+  | 7 | 2,022 | `.a` / `.w` |
+
+  Evidence: in 17 graphs one Tex2D node feeds the diffuse slot with code 1
+  and the alpha slot with code 7, and every link into the flags slot (15),
+  which takes a scalar, is code 4. A whole value going into a scalar input
+  is read as `.x`, as HLSL truncates. An unconnected input still stores a
+  swizzle code, `(0, 0, 0|1|4)`.
+- **Editor positions.** 99% of nodes have one; the output is on the right,
+  x grows to the right and y downwards. The importer lays out the Blender
+  nodes with them.
+
+**Texture nodes** (`Tex2D`, `TexBumpTangent`, `TexBump`, `BlurTex`,
+`DepthTexture`: 324 bytes; `OffsetBump`: 328) have one input, the UV, then:
+
+```
+u32   stage
+char  label[64]              artist label: "Diffuse_UV1", "SMG_UV1", "Normal_UV1"; "Nodesc" = none
+char  channel[4][64]         artist names of R, G, B, A, e.g. "Specular_Mask", "Gloss_Mask",
+                             "Fresnel_Mask", "SelfIllu_Mask", "OpacityMask"; "N.a" = unused
+```
+
+`stage` is a **texture stage**, not a position in the type 32 list. The
+texture is material dependency `1 + stage`, counting type 32 keys, type 255
+normal-map entries and `0xFFFFFFFF` placeholders alike (empty stages keep
+their place: `F20106B2`'s dependencies are `[null, F20106AE, null, null,
+null, shader]`). Checked against every material: Tex2D lands on a type 32
+key in 10,160 uses and on an empty stage in 117; TexBumpTangent lands on a
+type 255 entry in 1,308 and on a plain type 32 texture in 468. A stage past
+the material's list falls back to `stage_texture[stage]` of the graph header
+(79 of 89 non-null keys there are type 32; e.g. `78216208`). Anything else is
+an engine texture: `BlurTex` stage 13 is the frame buffer (67 uses) and
+`DepthTexture` stage 7 the depth buffer (16). The earlier reading, "index
+into the type 32 list without type 255", gives the same texture whenever the
+type 255 entries come last, which most materials do.
+
+**UV sets.** `UVSource` and `VertexUVSource` hold a u32 UV set, 0–2: the
+mesh's `UV0`–`UV2`. They agree with the `_UVn` labels of the textures they
+feed in 1,532 of 1,576 cases (`_UV1` → 0: 1,365; `_UV2` → 1: 70; `_UV3` → 2:
+97). Where they disagree (e.g. graph `03218C2C`, "Diffuse_UV3" on set 0) the
+graph is what was compiled; the importer follows the graph.
+
+**Material inputs.** `MaterialColor_Emissive`, `_Diffuse` and `_Specular`
+(and `…VTX`, their vertex-shader forms) are not lighting terms despite their
+names: they are the three per-material float4 parameters that the compiled
+shaders call `MaterialInput1`, `MaterialInput2` and `MaterialInput3` (2,402,
+705 and 220 shaders in `newYetiShadersX360.sdf` name them). Their editor
+labels say so ("Material Input 1" on Emissive nodes, "2" on Diffuse, "3" on
+Specular). Params (660 bytes): five floats (an editor preview value, RGBA,
+then 1), then five 128-byte strings: label and the names of R, G, B, A, which
+document what each component does ("VehicleColor"; "Parameters" with R:
+Specular, G: Gloss; "SpeedPanandDuDv" with SpeedU, SpeedV, DuDvIntensity).
+The values come from the material (type 30, below); the graph's preview
+differs from them in 1,123 of 2,940 Emissive uses. Example: material
+`1E03A48B` (a vehicle) has VehicleColor = (0.39, 0.02, 0.02, 1), red; its
+graph `AD00A7F3` previews white.
+
+**MainOutput.** Node 1 of every sub-graph, with 25 inputs (24 or 23 in 12
+old graphs) and no params. Meanings are probable, read from what feeds each
+slot across the 1,511 graphs:
+
+| Slot | Uses | Usually fed by | Meaning | Blender |
+| --- | --- | --- | --- | --- |
+| 0 | 1,099 | `Normal`, `Tangent2Screen(TexBumpTangent)`, `Normalize3D` | Shading normal | Normal (through Normal Map) |
+| 1 | 426 | the same as slot 0 | Second normal (same value in most graphs) | — |
+| 2 | 1,841 | `Tex2D`, `ConstantColor`, `Blender` | Diffuse colour | Base Color |
+| 3 | 1,037 | `DiffuseMultiplier` with nothing connected | Engine diffuse-light scale | — |
+| 4 | 1,106 | `AmbientCube(normal)`, `PixelSH(normal)` | Ambient lighting | — |
+| 5 | 1,031 | `MUL` of a texture and `MaterialColor`, `SpecularCubeMap` | Emissive / added light (self-illumination, FX colour, cube-map reflection) | Emission Color |
+| 6 | 435 | `SpecularPowerMultiplier(Tex2D.g)` | Specular intensity (a mask channel) | Specular IOR Level |
+| 7 | 434 | `SpecularGlossMultiplier(ConstantVector 500)`, mask × parameter | Gloss: a Blinn-Phong exponent | Roughness = √(2 / (gloss + 2)) |
+| 8 | 35 | `LightCurve_Back`, `LightCurve_OverLap` | Lighting curve (back/wrap lighting) | — |
+| 11 | 1,031 | `ColorSelector(Tex2D.a)`, `Tex2D.a`, `MUL(… , VertexColor.a)` | Alpha | Alpha |
+| 12 | 66 | `PixelSH`, `ConstantColor` | Extra lighting term | — |
+| 14 | 192 | particle alpha products, `MaterialColor_Specular.r` | Unknown (particles, vehicles) | — |
+| 15 | 491 | `Force…`, `SinusFX…` (always `.r`) | Shader options and vertex animation (wind sway) | — |
+| 16 | 8 | `Blender`, `ColorSelectorSmooth` | Second alpha (FX) | — |
+| 18 | 16 | `ConstantColor`, "TransluscentColor" | Translucency colour | — |
+| 22 | 398 | `ConstantColor (0, 0, 0, 1)`, `ConstantVector` | Unknown colour | — |
+| 23 | 49 | mask channel × parameter ("Heat mask") | Heat for thermal vision | — |
+
+Slots 9, 10, 13, 17, 19–21 and 24 are never connected. Thermal and magnetic
+vision are branches inside the graph: `Blender(normal value, other value,
+IsMagneticView)` and `HeatSelector` pick the other look when the game mode is
+on, so treating both as 0 gives the normal look.
+
+**Node reference.** Counts are node instances over the 1,511 payloads, all
+sub-graphs. "In" is the number of inputs; params are the bytes after them.
+Blender column: what `importers/shadergraph.py` builds.
+
+| Node | Count | In | Params | Meaning | Blender |
+| --- | --- | --- | --- | --- | --- |
+| MainOutput | 12,032 | 25 | — | Shader outputs (above) | Principled BSDF |
+| MUL, ADD, SUB | 4,965, 1,346, 36 | 2 | — | a × b, a + b, a − b, per component | Vector Math / Math |
+| MUL2X | 192 | 2 | — | 2 · a · b | Vector Math ×2 |
+| Blender | 819 | 3 | — | lerp(a, b, factor) | Mix |
+| Combiner4D | 164 | 4 | — | float4(in1.x, in2.x, in3.x, in4.x) | Combine Color + alpha |
+| Clamp | 715 | 1 | — | saturate | Math clamp / Mix clamp |
+| Invert | 664 | 1 | — | 1 − x | Vector Math / Math |
+| Power | 426 | 1 | f32 exponent | xᵖ | Gamma / Math power |
+| Normalize3D | 421 | 1 | — | normalize | pass through |
+| Luminance | 54 | 1 | — | grey value | RGB to BW |
+| ConstantVector, ConstantUVWQ | 1,359, 52 | 0 | f32 × 4 | constant | folded |
+| ConstantColor | 1,355 | 0 | f32 × 5 | RGBA constant, then a fifth value (0 or 1) | folded |
+| ConstantMUL | 959 | 1 | f32 × 4 | x × constant | Vector Math |
+| ColorSelector | 325 | 1 | i32 lo, hi | 1 where lo ≤ x·255 ≤ hi, else 0: alpha test (e.g. 120–275) | Math compare |
+| ColorSelectorSmooth | 203 | 1 | i32 lo, hi, soft | the same with soft edges (probable) | Map Range (smoothstep) |
+| MaterialColor_Emissive / _Diffuse / _Specular | 1,112 / 319 / 91 | 0 | 660 | MaterialInput1 / 2 / 3 | constant from type 30 |
+| MaterialColor_EmissiveVTX / _DiffuseVTX | 40 / 9 | 0 | 660 | the same, vertex shader | constant |
+| Tex2D | 2,970 | 1 (UV) | 324 | texture sample | Image Texture |
+| TexBumpTangent, TexBump, OffsetBump | 381, 20, 19 | 1 | 324 / 328 | normal-map sample | Image Texture (Non-Color) |
+| Tangent2Screen | 432 | 1 | — | tangent-space normal → view space | Normal Map |
+| BlurTex, DepthTexture | 161, 21 | 1 | 324 | frame / depth buffer | not built |
+| UVSource, VertexUVSource | 2,087, 153 | 0 | u32 UV set | mesh UV | UV Map `UV0`–`UV2` |
+| UV_ConstantMUL | 462 | 1 | f32 × 4 | UV × (u, v): tiling | Vector Math |
+| UV_ADD, UV_MUL, UV_Blender, UV_Combiner4D | 294, 72, 46, 53 | 2–4 | — | UV arithmetic | as MUL etc. |
+| UVScroll, UVScrollSpeedFactor, VertexUVScroll | 236, 205, 176 | 1–2 | f32 × 4 (speeds) | UV scrolling over time | pass through |
+| UV_DUDV | 91 | 3 | f32 × 4 | UV distortion by a DuDv texture | pass through |
+| UVRotate, VertexUVBoxAnim | 13, 22 | 1–3 | 12 / 20 | UV rotation, flip-book | pass through |
+| RGB2UV, UV2RGB, VertexUVToPixelUV | 481, 387, 255 | 1 | — | type casts | pass through |
+| VertexColor | 448 | 0 | — | mesh vertex colour (`Col`) | Color Attribute |
+| Normal, VertexNormal, UntransformedNormal | 901, 15, 74 | 0 | — | interpolated normal | default normal |
+| Position, ViewPosition, WorldPosition | 294, 174, 32 | 0 | — | positions | 0 |
+| LinearFresnel, PowFresnel | 124, 61 | 1 | — / f32 exponent | facing ratio | Layer Weight |
+| DiffuseMultiplier, SpecularPowerMultiplier, SpecularGlossMultiplier | 1,236, 526, 392 | 1 | — | engine scales ("Graphic Watch" settings) | pass through, 1 if unconnected |
+| LODMUL, LODBlender | 125, 83 | 1–2 | — | LOD fades | first input |
+| AmbientCube, PixelSH, DustFXSH | 792, 295, 56 | 0–1 | — | ambient lighting | 1 |
+| SpecularCubeMap, DiffuseCube | 225, 18 | 3 | — | cube-map lighting | 0 |
+| IsMagneticView, HeatSelector | 170, 103 | 0 | — | vision modes | 0 |
+| ElapseTime, PulseWave, SawWave | 106, 140, 32 | 0–1 | — / f32 × 2 | time | constants |
+| SinusFX, SinusFX_UV2, … | 62, 53, … | 0–1 | f32 × 9 | vertex wind sway (slot 15) | — |
+| Force… (VisualPrepass, NoPrepass, PerVertexFog, UltraSimpleShader) | 173, 104, 88, 11 | 0 | — | render options (slot 15) | — |
+| LightCurve_Back, LightCurve_OverLap | 13, 24 | 0 | — / f32 × 4 | lighting curve (slot 8) | — |
+| Comment | 1,305 | 0 | u32 len, text | artist notes: stages, channels, material inputs | text block |
+| CustomCode, CustomCodeVtx | 613, 20 | 8 | u32 len, HLSL | HLSL with `Input1`…`Input8`, `Out1`, `Out2` | `Input1` passed through; source in the text block |
+
+The other 40 types (`RGB_Ramp`, `FlatChrome`, `VolumeAlpha`, `Vertex…`
+variants of the nodes above) occur fewer than 50 times each; their sizes are
+in `PARAM_SIZE` in `yeti/shader.py`.
+
+**Comments** are the most useful documentation the files hold. They name the
+stages and channels, e.g. graph `0932C2AC`: "Shader for NPC. -Stage 0:
+Diffuse map on UV1 -Stage 1: Encoded Mask 1 on UV1 Red channel: Specular
+mask, Green channel: Gloss mask, Blue channel: Fresnel mask -Stage 2: Normal
+map on UV1".
+
+**Importer rule.** `importers/shadergraph.py` walks sub-graph 0 back from
+MainOutput and builds Blender nodes: slot 2 → Base Color, 11 → Alpha, 0 →
+Normal, 5 → Emission Color (strength 1), 6 → Specular IOR Level, 7 →
+Roughness. Engine-only nodes become constants (lighting 1, cube maps 0,
+vision modes 0, time 0), so special-vision branches fold away; UV animation
+passes its UV through; CustomCode passes `Input1` through. 6,663 of the
+6,985 materials build this way; the other 322 have only constants or engine
+terms in their colour slots and fall back to the label rule: Base Color is
+the first texture whose label contains "Diffuse", failing that the first
+whose label does not say "Norm", "DuDv", "Mask", "Noise", "Wave" or "Bump";
+its alpha is used when the label says "Alpha". Rendered both ways, level
+`0162924F` shows textured concrete, roller doors, roofs and alpha-tested
+gratings, and character `A503599A` its camouflage, vest and specular.
 
 ### 3.3 Render meshes: type 25 → 27 → 115
 
@@ -281,8 +579,33 @@ Format 8 greyscale textures that look like baked room lighting are common.
 
 **Visual (type 25, confirmed).** Dependencies in order: the type 27 geometry,
 then the type 30 materials, then the type 35 skin data or `0xFFFFFFFF`. The
-materials are **per batch, not per submesh**. Each type 27 batch picks its
-material with its `x` byte: `material = materials[x]`. Consecutive batches with
+payload gives the grouping (all 13,324 visuals, files and groups, fit it
+exactly):
+
+```
+u8  ?, u8 ?, u8 flags?, u8 ?
+u8  0x80 | P                 // P = pieces per level of detail
+u32 0
+u8  L                        // levels of detail; 0 = none (one level)
+u8  0
+f32 (a, b) × L               // (0, 100) first, then pairs such as (10, 25), (50, 60)
+u16 material slots × (P × max(L, 1))   // one count per geometry, LOD-major
+… (4–5 bytes)
+```
+
+So the dependencies are `P × max(L, 1)` groups of `27 key + n material
+slots`, then the skin. A material slot can be `0xFFFFFFFF` (empty), and the
+batch indices count empty slots, so a reader must not stop at one
+(`A50356E6`: 7 slots, the last empty; `4F3038A8`: seven pieces with empty
+slots between them). Part *i* is level of detail `i // P`. Examples:
+`A503599A` (a Ghost) is P = 1, L = 2: part 1 is the same body with 4,923
+vertices instead of 15,504. `6C3009D6` is P = 8, L = 3 (24 parts, three runs
+of the same eight material counts). `4815A821` is P = 4, L = 0. The meaning
+of the floats is unknown (they look like switch distances or screen sizes).
+
+The materials are **per batch, not per submesh**. Each type 27 batch picks its
+material with its material byte: the byte after its draw records when it has
+them (flag 0x80), otherwise its `x` byte (see the geometry header below). Consecutive batches with
 the same `x` share a material; this happens on 88 meshes, often skinned ones
 whose material is split over several palettes (`7822CDC2`: x = 0, 0, 1, 1, 2
 with 3 materials). In about 113 meshes every `x` is 1; there the materials are
@@ -290,8 +613,22 @@ one per batch, in batch order (`EF702EC6`). With those two rules the material
 count fits in 9,440 of the 9,445 visuals whose geometry parses. The submesh
 count only matches when each batch holds one submesh, which is why an earlier
 sample matched in only 440 of 592 cases. Many material slots resolve to group
-entries; read those through the group list (§2.3). In 99 visuals the
-materials are followed by a further type 27 key and more materials; these have not been looked at.
+entries; read those through the group list (§2.3).
+
+**Multi-part visuals (confirmed).** In 353 visuals (files and groups) the
+materials are followed by further type 27 keys, each with its own materials:
+`27 30 30 27 30 30 27 30 30 35`. Each `27 + materials` group is a part with its
+own type 115 buffers, and the skin at the end is shared. The payload above
+says which parts are pieces and which are lower levels of detail. An earlier
+version of this note said none were levels of detail; that is wrong for
+every visual with L > 0. Pieces (L = 0) have different bounding boxes.
+Examples of pieces:
+- `4815A821` is four static pieces that do not overlap.
+- `7822C6A0` is a rigged 51-bone body plus an unskinned second part whose box
+  reaches 51 m below the model. That part is probably the destroyed state.
+
+The add-on imports every part as its own object, binding the skinned parts to
+the shared armature.
 
 **Geometry header (type 27, confirmed).** Dependency 0 is the type 115 key;
 skinned geometry has a second dependency, `0xFFFFFFFF`. The payload groups
@@ -311,11 +648,11 @@ batch[batch count]:
   u16 first index,  u16 triangle count     // index count / 3
   u16 first submesh, u16 submesh count     // submesh = type 115 submesh block
   u8  flags                                // 0x04, or 0x84 when draw records follow
-  u8  x                                    // material index into the type 25 visual
+  u8  x                                    // material index, unless flags & 0x80 (then always 1)
   if flags & 0x80:
     u8  n
     n × { u16 first index, u16 triangle count, u16 first submesh, u16 submesh count }
-    u8  unknown (0..7)
+    u8  material                           // the batch's material index
   u8  palette count
   u8  palette[palette count]               // type 35 bone index for each vertex bone slot
 u8   0x20
@@ -332,11 +669,23 @@ What is known about the header fields (all 9,596 parsed entries):
   7 skinned (247), 15 skinned (65), 12 static (4), 6 static (1). Bits 0x2 and
   0x8 do not follow draw records, palette size or vertex count. They are
   unknown.
-- **`x` (confirmed).** The batch's material index; see "Visual" above. It
-  starts at 0 and never decreases from one batch to the next (3,475 of the 3,478
-  meshes with more than one value). It is not a LOD level: the groups have
-  different bounding boxes and their triangle counts do not fall as `x`
-  rises.
+- **`x` and the material byte (confirmed).** Batches without draw records
+  take material `x`. All 1,808 batches with draw records have `x = 1`, and
+  their material is the byte after the records instead. On `A503599A` the
+  bytes are 0, 1, 1, 1, (x = 2), 3. Its batch 0 (the vest, submeshes 0–2)
+  samples the 512² sheet of material 0 (`A503599F`), and its UVs land on
+  painted texels there; on material 1's sheet 14–18% of samples fall on the
+  empty black background instead of 0.6–6%. Across the archive, in batches
+  where the two candidates' base textures differ, the byte fits better in
+  491 batches and `x` in 184, and the `x` wins are batches whose textures
+  have no black background, so the test cannot decide them. In `6C300FF5`
+  the bytes run 0 to 6 over seven batches and seven materials. In about 40
+  batches the byte is past the end of the list and simply counts batches; a
+  reader can clamp it to the last material. The older rule for visuals where
+  every `x` is 1 ("one material per batch, in batch order") happens to give
+  the same result wherever the byte counts batches. The draw records
+  themselves (sub-ranges of the batch, many of them empty) are not
+  understood.
 - **`id` (unknown).** Not a key in the index. Almost unique: 9,378 values in
   9,596 entries, and entries that share one are not always the same size. It is
   not the CRC-32 of any type 86 collision name (no more matches than chance), so
@@ -427,8 +776,17 @@ packed 32-bit word. Usage 1 marks a skinned buffer.
 | 0x1C | Tangent: same encoding as the normal. Points along +U. No handedness bit (top 2 bits are 0 in all but 12 of about 415,000 sampled vertices), so build the bitangent as `cross(N, T)` and flip it if the UVs turn out mirrored. | Confirmed: perpendicular to the normal (mean abs(N·T) = 0.002); matches dP/du with median dot 0.993 |
 
 Blender's UV origin is bottom-left; Direct3D's is top-left. Use
-`v_blender = 1 - v` as usual for Xbox 360 data. This has not been checked
-against a rendered texture yet.
+`v_blender = 1 - v` (confirmed: textures land correctly on a rendered
+character, `A503C11F`).
+
+**Winding (confirmed).** The index triples are counter-clockwise seen from the
+front, which is Blender's convention, so no flip is needed: the face normal
+`cross(b - a, c - a)` agrees with the stored vertex normals (mean dot 0.973,
+median 0.995 over 200 random visuals).
+
+**Coverage.** With the layouts above, all 13,324 type 25 visuals (files and
+groups) load, and the type 27 bounding box matches the decoded positions in
+13,307 of them.
 
 **Skinned vertices (confirmed).** In the skinned layout, 0x10 holds four
 `u8` weights that always sum to 255 (checked on 122,207 vertices) and 0x14
@@ -481,8 +839,29 @@ distances to check it.
 | Type | Count | Role |
 | --- | --- | --- |
 | 86 | 11,054 | Named collision object. `u32 0xECD70201`, then a length and a NUL-terminated ASCII name such as `c_PRO-RUS-StreetTreeBase_RT`. The prefixes include MOD (model), PRO (prop), DEG (destructible), COV (cover) and DES. |
-| 80 | 11,054 | Hull. Dependency 0 is the type 86 key. Then `u16 vertex_count`, little-endian float3 positions, then face data (u16 indices; layout not decoded). |
+| 80 | 11,054 | Hull. Dependency 0 is the type 86 key. Layout below. |
 | 81 | 7,051 | Refers to type 80 hulls. Role unknown. |
+
+**Hull layout (type 80, confirmed).** Little-endian:
+
+```
+u16  n
+f32  point[n][3]
+u16  t
+{u16 surface, u16 i0, u16 i1, u16 i2}[t]     // triangles
+f32  face normal[t][3]
+16-byte entries[k]                             // k = largest surface value
+42 bytes                                       // fixed tail, ends in a 2-byte value
+```
+
+Checked on all 16,076 hulls (files and groups): every index is below `n`, and
+the size works out exactly. The triangles are counter-clockwise: the stored
+face normal agrees with `cross(b − a, c − a)` within 0.99 for 98.4% of
+triangles. `surface` runs from 0 to 7. In all of the first 4,000 hulls the
+number of 16-byte entries equals the largest `surface` value, so a surface of 1 … k selects
+an entry, and 0 selects none. The entries hold small IDs such as `0x15`,
+`0x16`, `0x23` and `0x6B`, probably physics materials. They have not been
+decoded.
 
 The `c_` names are the only object names in the geometry data. They are a
 useful label for a nearby render mesh, but the link from collision to render
@@ -558,6 +937,22 @@ then match the skin hierarchy (84 of 84); and the transforms match skin bones of
 the same name. Only `count - 1` records follow the root; reading a 85th record
 returns garbage (hash `00330002`).
 
+**Bind matrices chain from the local transforms (confirmed).** Written as
+column-vector 4 × 4 matrices (the stored row-major matrix, transposed),
+`bind[i] = bind[parent] · T(translation) · R(rotation)`, with the usual
+quaternion-to-matrix rule. On `A503C11F`'s 89-bone skin the largest error is
+2 × 10⁻⁷. So a Blender bone whose matrix is set to the bind matrix has the
+game's local rest transform relative to its parent, which is what clip
+conversion (§3.6) needs.
+
+**Group-only rigs.** Besides the two files, eight type 134 rigs exist only as
+group entries (§2.3). They use the same layout and pass the CRC-32 name check:
+`F313332F` (90-bone human), `3130D587` (33 bones, a four-legged walker:
+`Leftfront_UpLeg`, `leftfrontjack02` …), `353014D1` (19 bones, a landing craft:
+`b_LandingDoor_F`, `b_Door_L01` …) and five vehicles of 7 to 27 bones (`Wheel_L1`,
+`DoorFL` …; e.g. `2532776E`, `29310267`). Each is referenced by a type 117
+skeleton set (e.g. `3130D588` → `3130D587`).
+
 **Building an armature.** For a skinned mesh, build it from its type 35 skin:
 create the bones in order, parent by index, and place each bone with its bind
 matrix (or by chaining the local translation and rotation). Add a vertex group
@@ -572,18 +967,70 @@ bones that also exist in type 134. The others add `PalmHandL`, `PalmHandR`,
 | Type | Count | Role |
 | --- | --- | --- |
 | 50 | 3,766 | Animation clip: per-bone tracks of keyed rotations and translations (decoded below). Two dependencies (usually `0xFFFFFFFF` and a type 51 key). Median size about 4.8 KB. |
-| 51 | 2,408 | Clip events. Payload starts with `'.aev'`. |
-| 48 | 174 | Animation bank: its dependencies are lists of type 50 clips (up to 768). |
-| 49 | 146 | Refers to type 50 clips; probably blend parameters. |
+| 51 | 2,408 (4,523 with groups) | Clip events. Payload starts with `'.aev'`. Below. |
+| 48 | 174 (399 with groups) | Animation bank: lists type 50 clips, directly or through type 49. Below. |
+| 49 | 146 (312 with groups) | Refers to type 50 clips; probably blend parameters. Listed by banks. |
+| 111 | 234 with groups | Animation set: dependencies are type 48 banks and further type 111 sets (`B212D429`: 7 banks and one 111), a 10-byte payload (`02 00 00 00 01 00 00 00 nn 00`). Character objects (type 13) depend on them; see §3.9. |
+| 144 | 7 | Vehicle animation layers: `CHNK` chunks `askt` and `anil`, with names such as `Default`, `DoorFL` and `LeftDoors`. Listed by some banks. |
 | 19 | 1,335 | Action sets: `CHNK` chunks (`SERI`, `seqn`, `tgrp`, `atmn`, `trko`) that refer to type 50 clips and type 13 objects. |
 
-Use the banks (type 48) and action sets (type 19) to group clips by character.
+**Banks (type 48, confirmed for the clip lists).** Counting files and groups
+(399 banks):
+- 333 list type 50 clips directly.
+- 31 list type 49 entries, whose own dependencies are clips.
+- 89 also list type 144 layers, next to clips or type 49 entries.
+- 4 list other banks.
+- 34 list nothing that resolves.
 
-**Clip layout, version 6 (confirmed for 2,832 of 3,533 version 6 clips).**
-Headers, sizes and hashes are little-endian. **Track values are big-endian.**
+Levels list banks directly (11,195 type 54 references), and each type 111
+entry points at one bank. 4,957 of the 6,745 clips are in a bank: 4,750
+directly and 219 only through type 49. The other 1,788 are referred to only by
+action sets (type 19) or levels.
+
+A bank holds clips for one skeleton. The bone hashes of up to 20 clips per
+bank were matched against the ten type 134 rigs. Of the 333 banks that list
+clips:
+- 257 match a human rig (`36300002` or `F313332F`) at 80% or better;
+- `3130CCD6` matches the walker `3130D587` (89%);
+- 71 match no rig at all, because their bones are in the type 35 skins of
+  rigged props.
+
+Over all clips there are only 227 distinct sets of bone hashes. The bank
+payload (18 bytes to about 1 KB: a small count, then 20-byte entries with
+floats such as 0.2, 0.2 and 1.0) has not been decoded.
+
+**Events (type 51, probable).** Every type 51 entry is the second dependency
+of a type 50 clip. The payload is `'.aev'`, `u32 version`, `u32 event count`,
+the events, and a trailing u32. Of the 2,408 files, 1,227 are version 6, 941
+version 5, 122 version 1 and 118 version 4.
+- **Versions 1 and 4.** In 277 of the 393 entries (files and groups) the
+  events are fixed-size records: `u8 3, u8 1 (v1) or 4 (v4), u16 0, u16 id,
+  u16 2, u32 hash`, then two (v1) or three (v4) times. Each time is
+  `u16 frame, u16 fraction/65536`. Read this way, 2,205 of 3,237 times fall
+  within the clip, and 497 are 100.0 or 99.998, which probably means "to the
+  end". An id repeats with consecutive intervals. For example, `7410620D`
+  (48 frames) has id 0x74 at 0–6.24 and 34.07–end. These look like contact
+  intervals. The other 116 entries have longer records. The hashes include
+  bone names (`Fake_gunroot_Position` 149 uses, `RightFoot` 74, `LeftHand`
+  70); 0 (413) and hashes such as `ACF32F04` and `2B7AA29E` are not bones of
+  the human rig.
+- **Versions 5 and 6** are packed differently. After the count comes a u32
+  that grows with the payload, then words such as `82 C0 6C 00` and
+  `88 81 00 00`. The hash `DFA2AFF1` appears in many of them. Not decoded.
+
+There are no event names, only hashes, so events cannot become named
+timeline markers yet.
+
+Use the banks to group clips by skeleton. The add-on labels each clip with
+its first bank. It can also filter the clip list by the bones of the active
+armature: a clip fits when the armature has at least half of its bones.
+
+**Clip layout (confirmed for all 6,745 clips, files and groups, of all three
+versions).** Headers, sizes and hashes are little-endian. **Track values and
+per-track key times are big-endian.**
 
 ```
-0x00  u8  version (6; 4 in 221 clips, 5 in 12 — not decoded)
+0x00  u8  version (6 in 3,533 files; 4 in 221; 5 in 12)
 0x01  u8  record count
 0x02  u16 frame count
 0x04  u8, u8 (9/0x49/0x11/… and 5 in most clips; unknown), 6 bytes 0
@@ -593,35 +1040,139 @@ Headers, sizes and hashes are little-endian. **Track values are big-endian.**
         u8  kind     // 2 = bone (132,174), 1 = clip root, hash 0 (2,509), 9 = camera/object (235)
         u8  track count
         track[track count]:
-          u16 data size
+          u16 size       // bytes of values only
           u8  channel
           u8  format
-          data (size bytes; padded to 4 with 0xCD, padding included in size)
-u32  0
+          [key times]    // only formats 1, 2, 7, 8: n = size / value size,
+                         // u8 or BE u16 each, padded to 4 bytes
+          values (size bytes; padded to 4 with 0xCD, padding included in size)
+u32  0, or an unknown non-zero value (see below)
 u32  the clip's own archive key
 u16  key count
 key times: key count × u8 frame numbers (u16 if frame count > 255)
 ```
 
+**Versions 4 and 5** have the same records, tracks and channels:
+- **Version 4:** bytes 0x04–0x07 are the frame rate as an f32 (30.0 in all
+  221 clips), and the records start at **0x13**. There is no trailer key and
+  no clip-wide key table.
+- **Version 5:** the records start at 0x10. It ends with
+  `u32 ?, u32 own key, 4 bytes` and has no key table.
+
+Neither version uses the formats that need a key table (0x0B–0x0D). Every
+track has its own key times, or one value per frame, or a constant.
+
+The word before the clip's own key is 0 in 2,535 clips and non-zero in the
+other 998 (612 of them longer than 255 frames; `B320FB72` has `EB EC FE 7C`).
+Its meaning is unknown. Find the trailer by the own key, not by a zero word:
+reading it as "must be 0" loses the key table of every long cinematic clip.
+With that rule, all 2,802 version 6 clips that have keyed tracks have a key
+table; in all of them the first key time is 0 and the last is
+`frame count - 1`.
+
 The record whose hash is `DED10611` (`Hips`, the skeleton root) carries the
 character's position and orientation. Its translation holds the hip height
 (≈ 0.87–1.0).
 
-**Channels and formats.** One table of key times serves every keyed track in
-the clip. In all 2,052 clips that have keyed tracks, every keyed track has
-exactly `key count` keys. The first key time is 0, and the last is
-`frame count - 1` in 1,957 of them.
+**Formats (confirmed).** A format fixes where the key times come from and
+what each value is. "Clip table" means the clip-wide key times in the trailer,
+and every such track has exactly `key count` keys.
 
-| Channel | Format | Data | Count | Status |
-| --- | --- | --- | --- | --- |
-| 0x0D rotation | 0x0E | one packed quaternion (6 bytes + 2 pad): constant | 48,616 | Confirmed |
-| 0x0D rotation | 0x0B | `key count` packed quaternions, 6 bytes each | 83,973 | Confirmed |
-| 0x0F / 0x10 / 0x11 translation x / y / z | 0x0F | one BE `f32`: constant | 7,452–8,406 each | Confirmed: equals the type 134 rest translation (e.g. `Jaw` (0.0716, 0.0059, 0)) |
-| 0x0F / 0x10 / 0x11 | 0x0C | `key count` BE `f32` | 410–1,364 each | Confirmed (smooth values, count matches) |
-| 0x0E translation vector | 0x0D | `key count` × 3 BE `f32` (x, y, z) | 5,297 | Confirmed on the root (e.g. `5B11B52B`: (0.112, 0.158, 0.845) …) |
-| 0x00–0x02, 0x04–0x06 | 0x00 | one BE `f32` per **frame** (no key table) | 1,010 (0x00–0x02) and 2,147 (0x04–0x06) each | Probable: two triples, probably translation and rotation (Euler?) of cinematic objects (`B320F270`, 401 frames) |
-| 0x0C | 0x00 | one BE `f32` per frame, values 25–40 | 181 | Probable: camera field of view (kind 9 records, hash `3CB0EB33`) |
-| 0x03, 0x07–0x0A | 0x0A | — | < 140 each | Unknown |
+| Format | Key times | Value | Keys |
+| --- | --- | --- | --- |
+| 0x00 | every frame | BE `f32` | frame count |
+| 0x0A | every frame | 3 × BE `f32` | frame count |
+| 0x01 | own, `u8` | BE `f32` | size / 4 |
+| 0x02 | own, BE `u16` | BE `f32` | size / 4 |
+| 0x07 | own, `u8` | 3 × BE `f32` | size / 12 |
+| 0x08 | own, BE `u16` | 3 × BE `f32` | size / 12 |
+| 0x04 | — | 3 × BE `f32`, constant | 1 |
+| 0x0F | — | BE `f32`, constant | 1 |
+| 0x0E | — | packed quaternion (6 bytes + 2 pad), constant | 1 |
+| 0x0B | clip table | packed quaternion, 6 bytes | key count |
+| 0x0C | clip table | BE `f32` | key count |
+| 0x0D | clip table | 3 × BE `f32` | key count |
+| 0x09 | in each key | 64-bit key, below (version 4 only) | size / 8 |
+
+The walk is exact with these rules. In every clip the record walk ends on the
+trailer (version 6: on the clip's own key). Before formats 1, 2, 7 and 8 were
+known, 426 version 6 files stopped part-way.
+
+Format 1 sample: `5B11E2D3` channel 0x0C has key times 0, 1, 5, 6, 8, 9, 10
+(1 pad byte) and seven values of 45.0. Format 2 key times count 0, 1, 2 … 0x22,
+0x24 … in `BA2036D3`. In format 1/7 tracks with a single key, the pad bytes
+after the key time are not cleared (`00 01 02 03`).
+
+**Channels (confirmed unless marked).** These are the same for bones (kind
+2), the clip root (kind 1) and cameras or objects (kind 9):
+
+| Channel | Meaning | Evidence |
+| --- | --- | --- |
+| 0x0F, 0x10, 0x11 | translation x, y, z | equals rest translation (e.g. `Jaw` (0.0716, 0.0059, 0)) |
+| 0x00, 0x01, 0x02 | translation x, y, z | within a median of 0.03, 0.01, 0 m of the rest translation |
+| 0x0E, 0x03 | translation vector | root sample `5B11B52B`: (0.112, 0.158, 0.845); camera positions near the characters (below) |
+| 0x0D | rotation, packed quaternion | below |
+| 0x0A | rotation: quaternion x, y, z; w = +√(1 − x² − y² − z²) | rest-pose agreement \|dot\| 0.981 (3,985 tracks); dropping any other component gives ≤ 0.19 |
+| 0x07 | rotation: y, z, w stored, x dropped | 0.907 (342 tracks), against ≤ 0.53 for the other choices |
+| 0x08 | rotation: x, z, w stored, y dropped | 0.983 (33 tracks) |
+| 0x09 | rotation: x, y, w stored, z dropped | Only hinge joints use it (forearms, knees, middle finger joints), where rest agreement cannot decide (0.854 against 0.979 for Euler angles). Foot contact decides: over 34 ground clips that use it on the legs, the lowest foot sits a median of 0.109 m above the ground with z dropped (28 clips within −0.05 to 0.25 m), and −0.233 m read as Euler (7 clips). |
+| 0x04, 0x05, 0x06 | rotation as Euler x, y, z in radians, `q = Rz · Ry · Rx` | Probable. 0.977 against the rest pose. On the 639 tracks with an angle above 0.8 rad this order scores 0.909, and the next best order 0.891. |
+| 0x0C | camera vertical field of view, degrees (25–45) | Probable for "vertical" (see cameras). Values such as 45.0 and 33.0. |
+| 0x0B | rotation, format 9 keys (version 4) | below |
+
+**Rotation keys, format 9 (version 4, confirmed).** Each key is one BE `u64`:
+
+```
+bits 63–53  frame
+bits 52–51  dropped component (0 = x … 3 = w)
+bits 50–0   three 17-bit values a, b, c (a highest)
+value = (bit 16 ? −1 : +1) × (bits 0–15) / 65535 / √2      // sign-magnitude
+the three values fill the other components in x, y, z, w order
+dropped component = +√(1 − sum of squares)
+```
+
+This is the 6-byte packed quaternion at 17 bits, with the dropped index
+stored explicitly. Over the 3,865 human-bone tracks:
+- frames increase in every track;
+- no key exceeds unit length;
+- consecutive keys agree at 0.9998;
+- the rest pose agrees at 0.982.
+
+Read as offset or two's-complement values, 12.5% and 9.8% of keys are
+invalid. Read as 16-bit words, the rest-pose agreement is no better than
+0.84.
+
+**Clip root record (kind 1, hash 0).** This is root motion: the character's
+trajectory on the ground. Its translation follows the Hips' ground position.
+The median distance in x and y is 0.12 m at the first frame and 0.15 m at the
+last, in 2,821 clips that move by up to several metres. 2,075 of the 2,926
+root records are keyed. The rotation is the facing, for example 180° about Z,
+(0, 0, 1, 0). The Hips track already holds the movement, so do not apply the
+root on top of it.
+
+**Playing a clip in place (confirmed).** To hold a character in place, move
+the Hips by `R0 · R(t)⁻¹`. Here `R(t)` is the root record's transform at time t
+and `R0` the one at the first key. This takes off what the trajectory adds and
+keeps the starting place and facing. Over the 2,039 clips on rig `36300002`
+whose Hips travel more than 1 m in x or y, the median travel falls from
+2.34 m to 0.08 m; 90% stay within 0.57 m. 80 clips that animate the Hips have
+no root record.
+
+**Cameras and cinematic objects (kind 9, confirmed).**
+- **Which records are cameras.** A kind 9 record with a channel 0x0C track is
+  a camera (hashes `3CB0EB33`, `933D950D`, `0A34C4B7`, `7D33F421` …); the
+  others are objects. 335 of the 346 cameras have a translation.
+- **Space.** Their keys are world-space.
+- **View axis.** A camera **looks along its local +X**: in the 67 clips that
+  also animate a character, the camera's +X points at the Hips with a mean
+  cosine of 0.869, and within 45° in 91% of samples. The other axes do not
+  (−0.28 and −0.22).
+- **Up axis.** Local **+Y** is up: its dot with world Z averages 0.945. +Z
+  averages −0.007, and +X averages −0.08.
+- **In Blender:** the camera matrix is the key's matrix times
+  `[[0, 0, −1], [0, 1, 0], [1, 0, 0]]`. Its columns are Blender's camera X, Y
+  and Z in game axes. Renders of `F2105E67` through its cameras frame the
+  character upright.
 
 **Packed quaternion (6 bytes, confirmed).** Read three **big-endian** u16
 words `a, b, c`:
@@ -649,20 +1200,30 @@ To make a Blender action: for each record, find the bone whose
 rest pose, so convert: `pose_rot = rest_rot⁻¹ × key_rot` and
 `pose_loc = rest_rot⁻¹ × (key_loc − rest_loc)`, provided each edit bone's matrix
 is set to the game's rest matrix.
+
+Checked in Blender with the add-on: on `A503C11F`'s armature, the lower foot
+of 25 random ground clips sits a median of 0.113 m above z = 0 (rest pose:
+0.126 m), and 20 of the 25 stay within 0 to 0.25 m. The others are cinematic
+or climbing clips. In Blender, `armature.bones` is not in creation order, so
+match bones by name when tagging them with hashes; matching by position put
+the feet at hip height.
 Tracks for bones missing from the armature (e.g. the 7,154 bone records whose hash
 is not in type 134 belong to prop and vehicle rigs) are skipped, or matched
-against the names in the relevant type 35 skin. The frame rate is not stored
-in an obvious field. Assume 30 fps until checked.
+against the names in the relevant type 35 skin. Version 4 clips store their
+frame rate (30.0 in all of them); versions 5 and 6 do not, so assume 30 fps.
+
+Foot contact over all clip versions on rig `36300002` (forward kinematics,
+lowest foot over 5 sampled frames, clips with Hips and feet): median 0.114 m
+for 2,799 version 6 clips (2,246 within −0.05 to 0.25 m), 0.106 m for 62
+version 4 clips and 0.091 m for 5 version 5 clips.
 
 Samples: `3A200384` (11 frames, all tracks constant), `5B11B527` (11 frames, 6
 keys), `F2103DF9` (38 frames, 8 keys), `B320FB72` (821 frames, 260 keys, u16
 key times).
 
-**Not yet decoded:** clip versions 4 and 5. Version 5 seems to carry a key
-table per track (`A22001CE`). Also undecoded: version 6 clips whose records use
-format 7 or a different track header, such as camera clips `B83006EC`… with
-`18 00 03 07 00 01 cd cd`. That makes 934 clips in all, versions 4 and 5 included. The record walker stops at the
-first record it cannot read, so an importer can still use the bones before it.
+Samples for the newer formats: `B83006EC` (camera, format 7, 2 keys),
+`5B11E2D3` (field of view, format 1), `BA2036D3` (format 2, 521 frames),
+`3A200129` (version 4, format 9, 85 bones), `0B300CAE` (version 5 camera).
 
 ### 3.7 Levels: types 2, 54, 95, 4, 7, 114 and 13
 
@@ -910,15 +1471,211 @@ perpendicularity test above does.
 | 112, 113 | 5, 1 | Large, refer to textures; possibly terrain. |
 | 145 | 42 | Up to 900 KB each. Refers to itself by key. Navigation/AI data. |
 | 140 | 77 | Records of float vectors, such as spherical-harmonic or light-probe coefficients. |
-| 38 | 224 | Shader binding (`eSID_MainOutput`). |
+| 38 | 224 | Shader graph; fully decoded (§3.2). |
 | 6, 61, 135 | 500, —, 495 | Per-world `CHNK` and settings data (§3.7). |
+
+### 3.9 Names and reverse links (probable)
+
+Nothing names a visual directly, but editor strings name the things that use
+it. All of these were read with `GRFS-Blender/grfs_importer/yeti/links.py`.
+
+- **Collision names.** A type 13 object that has both a type 25 visual and a
+  type 81 collision gives the visual the name of its first type 86 hull
+  (81 → 80 → 86, name at payload offset 8): `c_PRO-GLO-DeskC_CN` for
+  `53200238`. Dropping `c_` and the `_RT`/`_CN` suffix leaves the artist's
+  mesh name. This names 9,689 of the 13,324 visuals, and no visual gets two
+  different names.
+- **Action sets (type 19).** The name is the NUL-terminated string 10 bytes
+  after the `CHNKacte` chunk tag (`acte`, u32 8, u32 1, `FF FF`, name).
+  `B830149B` is `Kozak` and lists object `B830243C`, whose visual is the
+  character `A503C11F`.
+- **Loaders (type 87).** Lists of type 13 objects. The names belong to named
+  group records inside the loader (§3.10) and are NUL-terminated; many start
+  with an editor prefix `o` or `v` (`oLoader-for-All-Ghosts`,
+  `vRU_Soundbank`). `61026C31` lists `A5035999`, whose visual is the Ghost
+  `A503599A`. A group name describes the group, not each object in the
+  loader, so it is a weak label for a visual.
+- **Rigs (type 134).** The rig's name is the string after
+  `EditorSectionStartHere`: `36300002` `Ghostlead`, `3130D587` `NewBigDog`,
+  `29310267` `vh-BTR90-GRFS`, `F3133331` `Merc-Nigeria-Rifle` (all ten
+  rigs have one).
+
+Type 13 objects themselves hold only editor field names (`Voice - Character
+Type`, `Has Dynamic Cover` …), not per-object names.
+
+**A character's clips.** The type 13 objects that place a character can
+depend on a type 111 animation set (412 of the 84,903 objects with a visual).
+Following 111 → 111 … → 48 bank → 50 clip (and 48 → 49 → 50) gives the clips
+the game loads for that character. The Ghost `A503599A` reaches 2,210 clips
+this way, through objects such as `A5035999` → `B212D429`. Characters without
+a 111 can still have clips through the type 19 action sets that list their
+objects (`A503C11F` → `Kozak` → one clip). Of the 748 skinned visuals, 437
+reach at least one clip.
+
+### 3.10 Banks, data tables and weapons (probable)
+
+Game data tables do not name objects by key. They name them by a **bank ID**
+and an **element ID**, which the type 87 loaders resolve to type 13 objects.
+Weapons and their Gunsmith parts are found this way. The layouts below parse
+every loader and most tables; how attachments are mounted is not known yet.
+
+**Bank list (type 88).** One entry, `BD10946B`. Its 71 dependencies are all
+71 type 87 loaders; the payload is `u32 71` and one more byte. The order of
+this list is **not** the bank ID: read the ID from each loader.
+
+**Bank names.** The configuration file `1F10C807` (type 121) holds
+`BanksIndex\<name>` strings, each NUL-terminated and followed by a `u32`
+bank ID. Examples: `Weapons` 43, `WeaponsCommon` 69, `Gunsmith` 71,
+`Vehicles` 41, `CharacterHeads` 56, `FXsBank` 40. There are 27 names, but
+not 27 IDs: `Camera`, `CHAR_campaign_NPC` and `CHAR_campaign_PLAYER` all give
+42. Bank 70 (weapon inner parts) has no name there.
+
+**Loader (type 87).** All 71 parse as:
+
+```
+u8  bank ID                       // unique per loader
+u8  record count
+record[count]:
+  u16 element ID
+  if element ID >> 8 == 0xFE:     // a named group, not an object
+    char name[]                   // NUL-terminated
+  u16 link count
+  { u8 bank ID, u8 element ID }[link count]
+u8  tail[4]                       // usually zero
+```
+
+Each record that is not a named group takes the next dependency key in order.
+That key is the type 13 object of (bank ID, element ID). In every loader the
+number of such records equals the number of dependencies. The links name the
+other elements the game loads with this one; a named group's links are its
+members. Element IDs go above 255 (up to 1,124 in `BD109466`), but a link
+stores the element in one byte. How a link reaches a larger ID is not known.
+
+Example: `BD109460` is bank 43 (`Weapons`). It has 152 records: 142 objects
+and 10 named groups (`Loader_all_W-AR`, `Loader_all_W-SNP`,
+`Loader_all_underBarrel` …). `A720612B` is bank 69 (`WeaponsCommon`), with
+61 objects and no groups.
+
+**Data table (type 129).** 67 entries. Each is one table of records (one per
+row), headed by its column list:
+
+```
+u32 row size in memory
+u32 table size in memory          // = rows × row size
+u32 column count
+column[count]:
+  char name[]                     // NUL-terminated, e.g. 'UniqueID', 'BankID'
+  u8   type
+  u32  offset in the in-memory row
+row[]                             // packed in column order, NOT at the offsets above
+u8   tail[4]
+```
+
+Column types and their size in a stored row:
+
+| Type | Size | Meaning |
+| --- | --- | --- |
+| 0 | 4 | `u32` (IDs, counts, bank and element IDs) |
+| 1 | 4 | `f32` |
+| 2 | 1 | boolean |
+| 4 | 12 | three `f32` (offsets, centres of mass) |
+| 5 | 4 | `u32` enum value |
+| 7 | 0 | curve: not stored in the row. Each row takes the next dependency key (a type 16 entry), in column order. |
+| 15 | 4 | not decoded |
+| 6, 9, 14, 16, 100 | ? | not decoded |
+
+All 46 tables that use only types 0, 1, 2, 4, 5, 7 and 15 parse cleanly:
+the rows fill the body up to the 4-byte tail, and the second header word
+equals rows × the first. Six more with other types happen to parse if those
+are taken as 4 bytes; that is not confirmed. Of the 15 that do not parse,
+13 have a type 100 column.
+Some column names appear twice with different offsets (`Piercing Level` in
+the weapon table); they are still stored, in order.
+
+**Tables used by the Gunsmith** (keys, row counts and the columns that matter):
+
+| Key | Rows | Contents |
+| --- | --- | --- |
+| `A2100471` | 71 | Weapons. `BankID`, `ElementID` (the weapon's object), `WeaponType`, `InnerPartsBankID`/`ElementID`, `NutsAndBolts BankID`/`ElementID`/`Offset`, `Default…` attachment per slot (`Optics`, `UnderBarrel`, `SideRail`, `Muzzle`, `Magazine`, `Stock`, `Barrel`, `GasSystem`, `TriggerGroup`, also per character and for AI), 6 curves (426 dependencies). Rows are 644 bytes. |
+| `29310994` | 100 | Attachment specs: `AttachmentType` (enum), `WeaponID` (−1 for 51 generic rows), name and description text IDs, stat factors. No bank or element ID. |
+| `2E02E66D` | 45 | Per `Weapon ID`, one boolean per attachment kind (`GrenadeLauncher`, `Silencer`, `RedDot`, `BaseClip` …). Probably the attachments that AI weapons carry. |
+| `DC202C9B` | 116 | Weapon configurations: `Weapon ID` and one value per slot (`Stock`, `Barrel`, `Muzzle`, `Sight`, `Magazine` …). Values not interpreted yet. |
+| `A72061AE` | 25 | `WeaponID`, `Attachment1Type`, `Attachment2Type`: probably attachment exclusions. |
+| `3E20BF1F` | ? | `Exclusion Material Key` (21 dependencies, type 6 column, does not parse): paint exclusions. |
+
+The type 131 entry `8E000C31` names the record structures, among them
+`st_WeaponAttachmentSpec` and `st_AttachmentExclusions`.
+
+**From a weapon to its parts (confirmed for the links).** All 71 weapon rows
+use bank 43, and every one resolves through `BD109460` to an object with a
+skinned visual. 60 of the 71 weapon visuals have the same 11-bone rig:
+`gunroot`, `h_RightHand`, `h_BrassEjectFx`, `h_LeftHand`, `h_MuzzleFlashFx`,
+`h_Clip`, `h_Reload`, `h_Ejection`, `h_RightHandSYM`, `h_LeftHandSYM`,
+`h_WeaponStow`, in that order. The others add bones for belts (`h_Chain01`…,
+`h_CoverBoard`), reloads (`h_Reload2`, `h_ReloadPull`) or a hammer, and one
+lacks `h_WeaponStow`. No weapon rig has a bone for a sight, rail or
+underbarrel mount. Skinned parts in bank 69 use the 11-bone rig. Example,
+weapon row 43 (`WeaponType` 2):
+
+```
+row 43: BankID 43, ElementID 110 ─► object 6101C5D6 ─► visual 6101C5D7 (the rifle)
+  links: 43:235  visual 3F2002EA   weapon row 69 (WeaponType 14), linked by 9 weapons
+         43:236  visual 3F20078B   weapon row 68 (WeaponType 8), linked by 9 weapons
+         43:238  visual 3F2007D7   weapon row 71 (WeaponType 15), linked by 4 weapons
+         69:104  visual 3E20BEAC   (only weapon 43 links it)
+         70:110  visual A7205A8D   (= InnerPartsBankID/ElementID of the row)
+```
+
+The bank 43 links are weapons in their own right: weapon rows 68–72 use
+elements 235–239, and other weapons link them (43:237 by 5, 43:239 by 1).
+They are probably the underbarrel weapons a rifle can carry; which is which
+is not confirmed. Following every weapon row's links (and its inner-parts and
+nuts-and-bolts elements) reaches 146 visuals: the 71 weapons, 58 in bank 70
+and 17 in bank 69.
+
+Bank 69 (`WeaponsCommon`) holds the shared attachments. By their meshes:
+elements 1–13 are small static pieces that sight records link to (record 76
+links 69:10); 74–101 are sight-sized static meshes (2–16 cm); 102–116 are
+weapon-length parts, some skinned to the weapon rig, each linked by exactly
+one of 15 weapon records; 251–254 are a gripod and three bipods with their
+own small rigs (`gripodroot` and `bipodroot`, with `h_LeftHinge`, `h_LeftFoot`
+and the matching right-side bones).
+
+**Placement (partly known).** Skinned parts are modelled in the weapon's own
+space. The bounding box of `3E20BEAC` (Y 0.29 to 0.87, Z −0.07 to −0.01) lies
+under the barrel of `6101C5D7` (Y 0.04 to 1.08), and the inner parts
+`A7205A8D` fit inside it. Placing them at the weapon's origin and binding them
+to its rig should assemble that part of the gun; this has not been tried in
+Blender. Static sights and bipods, and the linked bank 43 weapons, are
+modelled about their own origin (sight `3E20302C`: Y −0.05 to 0). Their mount offsets have
+not been found. The type 13 matrices of loader objects are editor positions,
+not mount offsets (`6101C5D6` sits at Z 0.935, `A7205A8C` at X −0.428).
+
+**Open questions.**
+
+- How the `Default…` enum values (for weapon row 43: optics 21, underbarrel
+  58, side rail 57, muzzle 15, magazine 33, stock 11, barrel 43) and
+  `AttachmentType` map to elements in banks 43 and 69.
+- Where static attachments are positioned on each weapon.
+- Whether `WeaponID` in `29310994` and `2E02E66D` is the weapon row's
+  `UniqueID`.
+- Which slot weapon-specific parts such as `3E20BEAC` fill.
 
 ## 4. Suggested import order
 
+The add-on in `GRFS-Blender/grfs_importer/` implements steps 1 to 7. This
+includes every texture format, all clip versions, cameras, root motion (as an
+empty or taken off for in-place clips), clip banks, multi-part visuals and
+collision faces. Its gaps are listed in `GRFS-Blender/docs/ROADMAP.md`:
+- the meaning of a few MainOutput slots (1, 12, 14, 16, 22) and of
+  CustomCode HLSL, which is passed through rather than run (§3.2);
+- the type 28 brightness scale;
+- the collision surface table;
+- clip events (type 51).
+
 1. **Index browser.** Open the four parts, list file and group entries by
    type, and follow dependency keys, reading group entries through the list
-   at key `0x1000` (§2.3). `big.py` already does the first two, but its
-   `group_members()` reads the wrong key and offset.
+   at key `0x1000` (§2.3). `big.py` does all three.
 2. **Textures.** Read type 32, inflate the type 126 chunks, join the mips,
    byte-swap format 39, decode format 40 (CTX1) to RGBA, and write DDS. Load
    the DDS in Blender as an image.
@@ -926,13 +1683,18 @@ perpendicularity test above does.
    type 115 buffers. Decode positions with the sphere at 0x37 **and the w
    component** (§3.3), UVs as s16 / 1024 with V flipped, and normals as
    10:10:10. Split the buffers by submesh and give each submesh the material of
-   its type 27 batch (`materials[x]`, §3.3). Read the 0x14 colour as RGBA.
-   Add type 28 colours once their link to a mesh is known.
-4. **Materials.** Use type 30 to connect textures to Principled BSDF slots.
+   its type 27 batch (the byte after its draw records, else `x`; §3.3). Read
+   the visual's payload to tell pieces from levels of detail. Read the 0x14
+   colour as RGBA.
+   Type 28 colours belong to placed objects, not meshes (§3.7).
+4. **Materials.** Read type 30's texture stages, its material inputs and
+   its type 38 graph, and rebuild the graph from MainOutput as Blender
+   nodes (§3.2).
 5. **Skinned meshes.** Build the armature from the visual's type 35 skin. Map
    each vertex's bone slots through its type 27 batch palette to skin bones,
    and write the weights (÷ 255) into vertex groups.
-6. **Animation.** Decode version 6 type 50 clips into actions. Match records to
+6. **Animation.** Decode type 50 clips (all versions, §3.6) into actions, and
+   kind 9 records into cameras and objects. Match records to
    bones by `crc32(name)` and convert the absolute local keys to pose space.
    Use type 134 only for a reference human rig.
 7. **Levels.** Pick a type 54 level, make a collection per type 4 world, and
@@ -944,18 +1706,20 @@ key you checked it against.
 
 ## 5. Corrections to earlier notes
 
-`BruteForce-Blender/docs/FORMATS.md` and the first draft of this file
+`GRFS-Blender/docs/FORMATS.md` and the first draft of this file
 disagreed in places. The data settles them as follows:
 
 - The second word of a file header is the dependency count (FORMATS.md was
   right; "flags" was wrong).
 - The group list is at key `0x1000`, not key 0, and its values start at byte
-  5, not 4. `YetiBig.group_members()` in `big.py` looks it up at key 0 and so
-  returns empty lists. The values are data offsets ÷ 8, not keys: group
+  5, not 4. (`big.py` used to look it up at key 0; it now reads groups
+  correctly.) The values are data offsets ÷ 8, not keys: group
   entries are assets stored several times, not missing data or loading
   bundles.
 - In type 126, the two bytes after the total are the first mip and the mip
-  count of that chunk, not "missing top mips" or "chunk index".
+  count of that chunk, not "missing top mips" or "chunk index". Chunks whose
+  `u16` after the format is 0 are stored raw (§3.2); that is the "other header
+  variant" behind the zlib failures.
 - Format 5 is uncompressed 32-bit colour, not DXT5; format 12 is the DXT5-style
   format; format 39 is DXN with swapped words; textures are not tiled.
 - Mesh positions scale by the bounding sphere in type 115, not the type 27 box,
@@ -979,3 +1743,25 @@ disagreed in places. The data settles them as follows:
   sector holding transforms. Transforms are the world-space matrices in type
   13 at payload offset 0x0F.
 - Type 28 colours belong to one placed object (type 13), not to a mesh.
+- There are ten type 134 rigs, not two: eight more exist only as group
+  entries (§3.5).
+- The word before a clip's own key at the end of a type 50 clip is not always
+  0 (§3.6).
+- Type 50 tracks with formats 1, 2, 7 and 8 carry their own key times before
+  the values, and `size` counts only the values. Channels 0x00–0x0A are
+  translations and rotations, not unknown cinematic data. Channels 0x07–0x0A
+  are quaternions with one component dropped (§3.6).
+- Texture format 10 is DXT3. Type 255 holds the normal maps, and the type 38
+  shader graph labels each texture's role (§3.2).
+- A shader-graph texture node's index is a texture stage (material
+  dependency 1 + stage, type 255 entries and nulls counted), not a position
+  in the type 32 list; the two agree only when the type 255 entries come
+  last (§3.2).
+- Type 25 visuals can have several geometry parts, not one (§3.3). Some of
+  those parts are lower levels of detail, as the visual's payload says; an
+  earlier version of this note said none were.
+- A type 27 batch with draw records takes its material from the byte after
+  the records, not from `x` (which is then always 1).
+- Banks (type 48) do not only list clips: some list type 49 entries that
+  list the clips, or type 144 vehicle layers. Levels list banks directly
+  (§3.6).
