@@ -1,18 +1,25 @@
-# Development status — November 2, 2026
+# Development status — December 2026 (4.1.6)
 
 This page distinguishes published software, historical validation and current reports. It is not a claim that all scenes work correctly.
 
-## Published vs experimental
+## Published software
 
-- **Latest published app: v0.10.0.12.** See its [release](https://github.com/alex-stampede/GRFS-Recomp/releases/tag/v0.10.0.12), signed update manifest and corresponding sources. This contributor-preparation change does not replace the binary or issue an update.
-- Campaign, Gunsmith and Guerrilla have been playable. Saving/continuation, keyboard/mouse, F5, restart and native fullscreen have been exercised. These are observed features, not complete mission coverage.
-- **Known visual problems remain**, including incorrect weapon/accessory materials, stretched geometry in some scenes/NVG and corruption after scene transitions. Historical reports of a clean run do not establish repeat-session stability.
-- ISO shader-bank extraction and the recent cache/material comparison apps are **local experiments, not a new public release**. Their files and private reports are not part of `main`.
-- Development machine: Mac mini M4 Pro, 24 GB. Additional owner testing: MacBook Air M3, 8 GB. No guaranteed 30 FPS; performance varies by scene and session.
+- **Latest published app: 4.1.6** (December 16, 2026, build 2026121601). See its [release](https://github.com/alex-stampede/GRFS-Recomp/releases/tag/v4.1.6), signed update manifest and native Metal source overlay. It requires Apple Silicon and macOS 27.2 or later.
+- The renderer has been native Metal since 2.1. The last Vulkan/MoltenVK release is [v0.10.0.13](https://github.com/alex-stampede/GRFS-Recomp/releases/tag/v0.10.0.13).
+- Campaign, Gunsmith, Guerrilla and online rooms for PvP and co-op have been playable. Title Update 3 is included, and three DLC packs can be installed from the player's own files. These are observed features, not complete mission, map or DLC coverage.
+- Development machine: Mac mini M4 Pro, 24 GB. Additional owner testing: MacBook Air M3, 8 GB.
 
-## Investigation results available to contributors
+## Known problems and open checks
 
-These are owner-reported observations and inspected diagnostic metadata, not an independently reproduced clean-room benchmark:
+- New shaders and pipelines can pause gameplay when first used, and frame pacing can dip in heavier scenes. **Prepare Shaders and Play** covers only the variants already cached on that Mac.
+- 4.1.6 removes the default emulated VBlank wait and the presentation cap. One instrumented M4 Pro campaign segment averaged about 58 new game frames per second. A constant 60 FPS, and simulation timing across every mode, have not been validated.
+- The black-flash fix from 3.1.1 still needs extended campaign coverage and a retest on M3 Air.
+- Intermittent Gunsmith material defects remain. Earlier Gunsmith and loading-screen HUD glitches and shadow flashes are waiting for a targeted retest.
+- Online rooms depend on the availability of the preview relay.
+
+## Evidence from the Vulkan builds (0.10.x)
+
+These results predate the native Metal backend. They are owner-reported observations and inspected diagnostic metadata, not an independently reproduced clean-room benchmark. Use them as background, and confirm a problem on the current release before relying on them.
 
 | Observation | What it establishes / does not establish |
 | --- | --- |
@@ -23,14 +30,15 @@ These are owner-reported observations and inspected diagnostic metadata, not an 
 | Mip0 remained active in these reports | The failures cannot be attributed merely to accidentally enabling automatic mip selection |
 | No shader-module creation error in the inspected last comparison | Successful module/pipeline creation does not establish correct pixels or vertex data |
 
-The root cause of the remaining material/geometry corruption is **unconfirmed**. Do not report the latest comparison as a fixed release, or assign all corruption to shader caches, the optimizer or mipmaps without new evidence.
+v0.10.0.13 then synchronized shader memory writes with CPU readback, and its M3 tester saw no graphical errors in Gunsmith, campaign or Guerrilla. That was one tester's report, not proof of the cause. The root cause of the remaining material defects is **unconfirmed**. Do not assign them to shader caches, the optimizer or mipmaps without new evidence.
 
 ## Useful work now
 
-1. Reproduce a material failure quickly in Gunsmith (PP19 accessories or PP2000), record the exact release/runtime/settings and identify the affected draw, texture fetches, shader variant and resource lifetime. Avoid making testers replay early campaign missions unnecessarily.
-2. Separate targeted shader-flow transforms, paired clears, texture decoding/binding and runtime/resource synchronization with controlled changes. Keep reference imagery and preserve all effects.
-3. Make the full ISO-to-runtime build reproducible from public inputs plus the user's own ISO.
-4. Reduce sustained frame cost and first-use pipeline hitches separately; report honest counters and frame times.
-5. Improve preparation feedback and measurement without changing rendering correctness.
+1. Check on 4.1.6 whether the Gunsmith material failures (PP19 accessories or PP2000) and stretched NVG geometry still occur ([issue #2](https://github.com/alex-stampede/GRFS-Recomp/issues/2)). If they do, record the exact release, settings and Mac, then identify the affected draw, texture fetches, shader variant and resource lifetime. Avoid making testers replay early campaign missions unnecessarily.
+2. Separate shader translation, texture decoding/binding and resource synchronization with controlled changes. Keep reference imagery and preserve all effects.
+3. Make the full ISO-to-runtime build reproducible from public inputs plus the user's own ISO ([issue #1](https://github.com/alex-stampede/GRFS-Recomp/issues/1)).
+4. Reduce sustained frame cost and first-use pipeline hitches separately; report honest counters and frame times ([issue #3](https://github.com/alex-stampede/GRFS-Recomp/issues/3)).
+5. Check game speed, animation and physics with uncapped frame generation in each mode.
+6. Extend DLC coverage to the remaining maps and audio.
 
-Older release-specific validation remains in this directory for provenance. It must be read with the later regressions above in mind.
+Older release-specific validation remains in this directory for provenance. It covers the Vulkan builds and must be read with the later reports above in mind.
