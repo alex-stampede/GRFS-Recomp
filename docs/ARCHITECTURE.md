@@ -12,7 +12,7 @@ Releases up to 0.10.0.13 used a different backend, Vulkan through MoltenVK. Most
 | TU3 code generation and packaging | `tu3/grfs_manifest.toml`, `apply-guard.py`, `apply-options.py`, `launcher/package-stable.sh` | TU3 entry points, hooks applied to the generated code, app packaging. See the [TU3 notes](../tu3/README.md) |
 | Host game integration | `game-src/grfs_app.h`, `grfs_pc_options.h`, `grfs_online_menu.h`, `grfs_menu_style.h`, `grfs_frame_counter.h`, `grfs_output_size.h` | F5 options, keyboard/mouse, preferences, online menu hooks, guest swap measurement |
 | Online rooms | `online/native/`, `online/relay/` | In-game room controls, System Link network shim, relay and room directory. See the [relay notes](../online/README.md) |
-| Presentation adapters | `launcher/GameTitle.m`, `FullscreenDiagnostics.m`, `PerformanceHUD.mm`, `ShaderPreparation.swift` | macOS title/icon/fullscreen integration, HUD and preparation panel |
+| Presentation adapters | `launcher/GameTitle.m`, `FullscreenDiagnostics.m`, `PerformanceHUD.mm`, `ShaderPreparation.swift` | macOS title/icon/fullscreen integration, HUD and preparation panel. Current releases use the `PerformanceHUD.mm` from the source overlay |
 | ReXGlue runtime | Release SDK source archives and `patches/` | Kernel/filesystem/input shims, SDL window and presentation |
 | Native Metal backend | Source overlay attached to each native Metal release: `src/rex/graphics/metal/`, `src/rex/ui/metal/` | Command processing, shader translation and caches, textures, EDRAM render targets, presenter, MetalFX and FXAA |
 | Game implementation | Generated locally; excluded from Git | Translated default image and AICLASS module, derived from the user's game |
