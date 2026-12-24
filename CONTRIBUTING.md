@@ -10,6 +10,7 @@ You do not need write access. Fork the repository, create a branch from `main`, 
 - [Architecture and patch map](docs/ARCHITECTURE.md)
 - [Current status and investigation results](docs/DEVELOPMENT_STATUS.md)
 - [Performance and visual validation](docs/TESTING.md)
+- [Game asset formats](docs/ASSET_FORMATS.md): where models, materials, animations and levels are stored, and how to read them
 - [Open contributor tasks](https://github.com/alex-stampede/GRFS-Recomp/issues)
 
 The public tree supports rebuilding the launcher around a compatible release runtime. A complete, verified ISO-to-runtime build is **not yet available**. SDK snapshots and source patches are public, but reconstructing the exact generated-game build remains an explicit contributor task. Do not assume a new upstream SDK checkout is binary-compatible with a release.
